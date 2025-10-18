@@ -1,0 +1,269 @@
+[
+  {
+    "Id": 1,
+    "AgentChatId": 1074298543,
+    "Name": "Davy",
+    "PhoneNumber": "0979151111",
+    "Email": "davy@example.com",
+    "CreatedDate": "2025-10-18T06:58:02.8431152Z",
+    "LastContactDate": "2025-10-18T08:27:54.1733559Z",
+    "Status": 1,
+    "Source": 0,
+    "Priority": 0,
+    "InsuranceInterests": [
+      0,
+      1
+    ],
+    "Notes": "Interested in life insurance and auto coverage. Follow up on quotes.",
+    "InteractionHistory": [
+      {
+        "Date": "2025-10-18T06:58:02.8431152Z",
+        "Type": 0,
+        "Notes": "Initial contact via Telegram bot",
+        "Outcome": "Lead created, gathering information",
+        "NextFollowUp": "2025-10-20T06:58:02.8431152Z"
+      },
+      {
+        "Date": "2025-10-18T08:27:54.1733559Z",
+        "Type": 7,
+        "Notes": "Priority updated to Hot via Telegram bot",
+        "Outcome": "Priority changed to Hot",
+        "NextFollowUp": null
+      }
+    ],
+    "EstimatedValue": 2500.00,
+    "ExpectedCloseDate": "2025-11-15T00:00:00Z",
+    "IsConverted": false,
+    "ConvertedDate": null,
+    "ConvertedToPolicy": ""
+  },
+  {
+    "Id": 2,
+    "AgentChatId": 0,
+    "Name": "Sarah Thompson",
+    "PhoneNumber": "(555) 234-5678",
+    "Email": "sarah.thompson@email.com",
+    "CreatedDate": "2025-10-15T10:30:00Z",
+    "LastContactDate": "2025-10-17T14:20:00Z",
+    "Status": 3,
+    "Source": 1,
+    "Priority": 0,
+    "InsuranceInterests": [
+      2,
+      3
+    ],
+    "Notes": "Referral from John Smith. Very interested in home and health insurance. Owns a $450K home.",
+    "InteractionHistory": [
+      {
+        "Date": "2025-10-15T10:30:00Z",
+        "Type": 0,
+        "Notes": "Initial referral contact",
+        "Outcome": "Showed strong interest",
+        "NextFollowUp": "2025-10-17T10:00:00Z"
+      },
+      {
+        "Date": "2025-10-17T14:20:00Z",
+        "Type": 3,
+        "Notes": "Sent comprehensive home and health insurance quotes",
+        "Outcome": "Quote delivered, awaiting response",
+        "NextFollowUp": "2025-10-22T14:00:00Z"
+      }
+    ],
+    "EstimatedValue": 4200.00,
+    "ExpectedCloseDate": "2025-10-25T00:00:00Z",
+    "IsConverted": false,
+    "ConvertedDate": null,
+    "ConvertedToPolicy": ""
+  },
+  {
+    "Id": 3,
+    "AgentChatId": 0,
+    "Name": "Michael Rodriguez",
+    "PhoneNumber": "(555) 345-6789",
+    "Email": "m.rodriguez@company.com",
+    "CreatedDate": "2025-10-12T09:15:00Z",
+    "LastContactDate": "2025-10-16T11:45:00Z",
+    "Status": 5,
+    "Source": 4,
+    "Priority": 0,
+    "InsuranceInterests": [
+      4
+    ],
+    "Notes": "Business owner looking for comprehensive business insurance. Converted to policy BUSI/2025/001",
+    "InteractionHistory": [
+      {
+        "Date": "2025-10-12T09:15:00Z",
+        "Type": 1,
+        "Notes": "Email inquiry about business insurance",
+        "Outcome": "Scheduled meeting",
+        "NextFollowUp": "2025-10-14T10:00:00Z"
+      },
+      {
+        "Date": "2025-10-14T10:00:00Z",
+        "Type": 2,
+        "Notes": "In-person meeting to discuss business needs",
+        "Outcome": "Identified $50K coverage needs",
+        "NextFollowUp": "2025-10-16T09:00:00Z"
+      },
+      {
+        "Date": "2025-10-16T11:45:00Z",
+        "Type": 6,
+        "Notes": "Contract signed for business insurance policy",
+        "Outcome": "Successfully converted to policy",
+        "NextFollowUp": null
+      }
+    ],
+    "EstimatedValue": 5800.00,
+    "ExpectedCloseDate": "2025-10-16T00:00:00Z",
+    "IsConverted": true,
+    "ConvertedDate": "2025-10-16T11:45:00Z",
+    "ConvertedToPolicy": "BUSI/2025/001"
+  },
+  {
+    "Id": 4,
+    "AgentChatId": 0,
+    "Name": "Emily Chen",
+    "PhoneNumber": "(555) 456-7890",
+    "Email": "emily.chen@tech.com",
+    "CreatedDate": "2025-10-14T16:22:00Z",
+    "LastContactDate": "2025-10-14T16:22:00Z",
+    "Status": 0,
+    "Source": 3,
+    "Priority": 2,
+    "InsuranceInterests": [
+      0,
+      1,
+      6
+    ],
+    "Notes": "Social media lead. Young professional interested in life, auto, and disability insurance. Need to qualify.",
+    "InteractionHistory": [
+      {
+        "Date": "2025-10-14T16:22:00Z",
+        "Type": 7,
+        "Notes": "Filled out online form via social media ad",
+        "Outcome": "Lead captured, need to make contact",
+        "NextFollowUp": "2025-10-19T10:00:00Z"
+      }
+    ],
+    "EstimatedValue": 1800.00,
+    "ExpectedCloseDate": "2025-11-30T00:00:00Z",
+    "IsConverted": false,
+    "ConvertedDate": null,
+    "ConvertedToPolicy": ""
+  },
+  {
+    "Id": 5,
+    "AgentChatId": 0,
+    "Name": "Robert Johnson",
+    "PhoneNumber": "(555) 567-8901",
+    "Email": "rob.johnson@email.com",
+    "CreatedDate": "2025-10-10T13:45:00Z",
+    "LastContactDate": "2025-10-12T09:30:00Z",
+    "Status": 8,
+    "Source": 2,
+    "Priority": 2,
+    "InsuranceInterests": [
+      0
+    ],
+    "Notes": "Cold call lead. Initially interested in life insurance but stopped responding after second call.",
+    "InteractionHistory": [
+      {
+        "Date": "2025-10-10T13:45:00Z",
+        "Type": 0,
+        "Notes": "Cold call - showed initial interest in life insurance",
+        "Outcome": "Agreed to follow-up call",
+        "NextFollowUp": "2025-10-12T09:30:00Z"
+      },
+      {
+        "Date": "2025-10-12T09:30:00Z",
+        "Type": 0,
+        "Notes": "Follow-up call - seemed less interested, asked for time to think",
+        "Outcome": "Will consider options, requested no immediate follow-up",
+        "NextFollowUp": "2025-10-26T10:00:00Z"
+      }
+    ],
+    "EstimatedValue": 1200.00,
+    "ExpectedCloseDate": null,
+    "IsConverted": false,
+    "ConvertedDate": null,
+    "ConvertedToPolicy": ""
+  },
+  {
+    "Id": 6,
+    "AgentChatId": 0,
+    "Name": "Lisa Wang",
+    "PhoneNumber": "(555) 678-9012",
+    "Email": "lisa.wang@startup.com",
+    "CreatedDate": "2025-10-16T11:20:00Z",
+    "LastContactDate": "2025-10-17T15:30:00Z",
+    "Status": 2,
+    "Source": 5,
+    "Priority": 1,
+    "InsuranceInterests": [
+      2,
+      4
+    ],
+    "Notes": "Networking event contact. Startup founder looking for home and business insurance. Well qualified lead.",
+    "InteractionHistory": [
+      {
+        "Date": "2025-10-16T11:20:00Z",
+        "Type": 2,
+        "Notes": "Met at tech startup networking event",
+        "Outcome": "Strong interest, exchanged contact info",
+        "NextFollowUp": "2025-10-17T15:30:00Z"
+      },
+      {
+        "Date": "2025-10-17T15:30:00Z",
+        "Type": 0,
+        "Notes": "Follow-up call to discuss insurance needs",
+        "Outcome": "Qualified as serious prospect, needs both personal and business coverage",
+        "NextFollowUp": "2025-10-20T14:00:00Z"
+      }
+    ],
+    "EstimatedValue": 3500.00,
+    "ExpectedCloseDate": "2025-11-05T00:00:00Z",
+    "IsConverted": false,
+    "ConvertedDate": null,
+    "ConvertedToPolicy": ""
+  },
+  {
+    "Id": 7,
+    "AgentChatId": 1074298543,
+    "Name": "Thevy",
+    "PhoneNumber": "0979151111",
+    "Email": "testing",
+    "CreatedDate": "2025-10-18T11:46:55.8943159Z",
+    "LastContactDate": "0001-01-01T00:00:00",
+    "Status": 0,
+    "Source": 9,
+    "Priority": 1,
+    "InsuranceInterests": [],
+    "Notes": "",
+    "InteractionHistory": [],
+    "EstimatedValue": 0,
+    "ExpectedCloseDate": null,
+    "IsConverted": false,
+    "ConvertedDate": null,
+    "ConvertedToPolicy": ""
+  },
+  {
+    "Id": 8,
+    "AgentChatId": 170461838,
+    "Name": "Bopha",
+    "PhoneNumber": "Will provide later",
+    "Email": "Phone contact preferred",
+    "CreatedDate": "2025-10-18T12:25:19.3513411Z",
+    "LastContactDate": "0001-01-01T00:00:00",
+    "Status": 0,
+    "Source": 9,
+    "Priority": 1,
+    "InsuranceInterests": [],
+    "Notes": "",
+    "InteractionHistory": [],
+    "EstimatedValue": 0,
+    "ExpectedCloseDate": null,
+    "IsConverted": false,
+    "ConvertedDate": null,
+    "ConvertedToPolicy": ""
+  }
+]

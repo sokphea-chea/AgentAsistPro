@@ -1,0 +1,149 @@
+[2025-10-18 20:13:35.542 +07:00 INF] : Using json data provider - no database initialization needed
+[2025-10-18 20:13:35.567 +07:00 INF] : Starting Insurance Agent Bot...
+[2025-10-18 20:13:35.596 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.working_set set to 41611264
+[2025-10-18 20:13:35.599 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.private_memory set to 12206080
+[2025-10-18 20:13:35.600 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.virtual_memory set to 2480898007040
+[2025-10-18 20:13:35.601 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.gc_total set to 1157464
+[2025-10-18 20:13:35.602 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.cpu.total_processor_time set to 15.625
+[2025-10-18 20:13:35.603 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.cpu.user_processor_time set to 15.625
+[2025-10-18 20:13:35.605 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.threads.count set to 15
+[2025-10-18 20:13:35.606 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.gc.generation_0_collections set to 0
+[2025-10-18 20:13:35.607 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.gc.generation_1_collections set to 0
+[2025-10-18 20:13:35.608 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.gc.generation_2_collections set to 0
+[2025-10-18 20:13:35.627 +07:00 INF] InsuranceAgentBot.HostedServices.RenewalReminderService: Renewal Reminder Service is starting.
+[2025-10-18 20:13:35.628 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is starting.
+[2025-10-18 20:13:35.629 +07:00 INF] InsuranceAgentBot.HostedServices.RenewalReminderService: Renewal Reminder Service is working.
+[2025-10-18 20:13:35.629 +07:00 INF] InsuranceAgentBot.HostedServices.DailyBriefingHostedService: Daily Briefing Hosted Service is starting.
+[2025-10-18 20:13:35.630 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:13:35.690 +07:00 INF] InsuranceAgentBot.HostedServices.MonitoringHostedService: Monitoring service started
+[2025-10-18 20:13:36.731 +07:00 INF] InsuranceAgentBot.Workers.TelegramBotWorker: Bot 'bekind1111_bot' started.
+[2025-10-18 20:14:35.631 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:14:36.375 +07:00 INF] InsuranceAgentBot.Services.BotHealthCheckService: Health check passed - Bot: bekind1111_bot, ID: 8399949044
+[2025-10-18 20:15:35.634 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:16:35.633 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:16:36.209 +07:00 INF] InsuranceAgentBot.Services.BotHealthCheckService: Health check passed - Bot: bekind1111_bot, ID: 8399949044
+[2025-10-18 20:17:07.987 +07:00 INF] InsuranceAgentBot.HostedServices.MonitoringHostedService: Monitoring service stopped
+[2025-10-18 20:17:07.989 +07:00 ERR] InsuranceAgentBot.HostedServices.FollowUpReminderService: Error occurred while checking follow-up reminders
+System.Threading.Tasks.TaskCanceledException: A task was canceled.
+   at InsuranceAgentBot.HostedServices.FollowUpReminderService.ExecuteAsync(CancellationToken stoppingToken) in D:\BEN\CodeProject\AgentAssist\InsuranceAgentBot\HostedServices\FollowUpReminderService.cs:line 32
+[2025-10-18 20:17:07.998 +07:00 ERR] InsuranceAgentBot.HostedServices.ConversationCleanupService: Error during conversation cleanup
+System.Threading.Tasks.TaskCanceledException: A task was canceled.
+   at InsuranceAgentBot.HostedServices.ConversationCleanupService.ExecuteAsync(CancellationToken stoppingToken) in D:\BEN\CodeProject\AgentAssist\InsuranceAgentBot\HostedServices\ConversationCleanupService.cs:line 27
+[2025-10-18 20:17:08.000 +07:00 INF] InsuranceAgentBot.HostedServices.DailyBriefingHostedService: Daily Briefing Hosted Service is stopping.
+[2025-10-18 20:17:08.000 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is stopping.
+[2025-10-18 20:17:08.001 +07:00 INF] InsuranceAgentBot.HostedServices.RenewalReminderService: Renewal Reminder Service is stopping.
+[2025-10-18 20:19:46.611 +07:00 INF] : Using json data provider - no database initialization needed
+[2025-10-18 20:19:46.636 +07:00 INF] : Starting Insurance Agent Bot...
+[2025-10-18 20:19:46.660 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.working_set set to 41242624
+[2025-10-18 20:19:46.664 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.private_memory set to 12038144
+[2025-10-18 20:19:46.666 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.virtual_memory set to 2480897847296
+[2025-10-18 20:19:46.667 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.gc_total set to 1158032
+[2025-10-18 20:19:46.668 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.cpu.total_processor_time set to 93.75
+[2025-10-18 20:19:46.669 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.cpu.user_processor_time set to 78.125
+[2025-10-18 20:19:46.670 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.threads.count set to 15
+[2025-10-18 20:19:46.670 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.gc.generation_0_collections set to 0
+[2025-10-18 20:19:46.671 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.gc.generation_1_collections set to 0
+[2025-10-18 20:19:46.672 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.gc.generation_2_collections set to 0
+[2025-10-18 20:19:46.703 +07:00 INF] InsuranceAgentBot.HostedServices.RenewalReminderService: Renewal Reminder Service is starting.
+[2025-10-18 20:19:46.704 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is starting.
+[2025-10-18 20:19:46.705 +07:00 INF] InsuranceAgentBot.HostedServices.RenewalReminderService: Renewal Reminder Service is working.
+[2025-10-18 20:19:46.705 +07:00 INF] InsuranceAgentBot.HostedServices.DailyBriefingHostedService: Daily Briefing Hosted Service is starting.
+[2025-10-18 20:19:46.706 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:19:46.765 +07:00 INF] InsuranceAgentBot.HostedServices.MonitoringHostedService: Monitoring service started
+[2025-10-18 20:19:47.518 +07:00 INF] InsuranceAgentBot.Workers.TelegramBotWorker: Bot 'bekind1111_bot' started.
+[2025-10-18 20:20:46.710 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:20:47.525 +07:00 INF] InsuranceAgentBot.Services.BotHealthCheckService: Health check passed - Bot: bekind1111_bot, ID: 8399949044
+[2025-10-18 20:21:46.712 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:22:46.706 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:22:47.329 +07:00 INF] InsuranceAgentBot.Services.BotHealthCheckService: Health check passed - Bot: bekind1111_bot, ID: 8399949044
+[2025-10-18 20:23:46.711 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:24:46.658 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.working_set set to 65069056
+[2025-10-18 20:24:46.660 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.private_memory set to 18497536
+[2025-10-18 20:24:46.661 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.virtual_memory set to 2480946917376
+[2025-10-18 20:24:46.662 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.gc_total set to 3317096
+[2025-10-18 20:24:46.663 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.cpu.total_processor_time set to 234.375
+[2025-10-18 20:24:46.664 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.cpu.user_processor_time set to 203.125
+[2025-10-18 20:24:46.665 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.threads.count set to 16
+[2025-10-18 20:24:46.665 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.gc.generation_0_collections set to 0
+[2025-10-18 20:24:46.666 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.gc.generation_1_collections set to 0
+[2025-10-18 20:24:46.667 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.gc.generation_2_collections set to 0
+[2025-10-18 20:24:46.709 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:24:47.410 +07:00 INF] InsuranceAgentBot.Services.BotHealthCheckService: Health check passed - Bot: bekind1111_bot, ID: 8399949044
+[2025-10-18 20:25:46.710 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:26:46.716 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:26:47.341 +07:00 INF] InsuranceAgentBot.Services.BotHealthCheckService: Health check passed - Bot: bekind1111_bot, ID: 8399949044
+[2025-10-18 20:27:46.720 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:28:46.707 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:28:47.383 +07:00 INF] InsuranceAgentBot.Services.BotHealthCheckService: Health check passed - Bot: bekind1111_bot, ID: 8399949044
+[2025-10-18 20:29:46.662 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.working_set set to 67964928
+[2025-10-18 20:29:46.664 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.private_memory set to 19976192
+[2025-10-18 20:29:46.665 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.virtual_memory set to 2480947519488
+[2025-10-18 20:29:46.665 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.gc_total set to 3808176
+[2025-10-18 20:29:46.666 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.cpu.total_processor_time set to 265.625
+[2025-10-18 20:29:46.667 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.cpu.user_processor_time set to 218.75
+[2025-10-18 20:29:46.668 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.threads.count set to 15
+[2025-10-18 20:29:46.669 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.gc.generation_0_collections set to 0
+[2025-10-18 20:29:46.669 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.gc.generation_1_collections set to 0
+[2025-10-18 20:29:46.670 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.gc.generation_2_collections set to 0
+[2025-10-18 20:29:46.711 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:29:47.325 +07:00 INF] InsuranceAgentBot.Services.AdminNotificationService: Notification sent to admin 1074298543: "Info"
+[2025-10-18 20:29:47.327 +07:00 INF] InsuranceAgentBot.HostedServices.MonitoringHostedService: Periodic metrics report sent to admins
+[2025-10-18 20:30:46.706 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:30:52.224 +07:00 WRN] InsuranceAgentBot.Services.BotHealthCheckService: Internet connectivity check failed: "TimedOut"
+[2025-10-18 20:30:52.789 +07:00 INF] InsuranceAgentBot.Services.AdminNotificationService: Notification sent to admin 1074298543: "Warning"
+[2025-10-18 20:31:46.714 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:32:46.721 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:32:47.291 +07:00 INF] InsuranceAgentBot.Services.BotHealthCheckService: Health check passed - Bot: bekind1111_bot, ID: 8399949044
+[2025-10-18 20:33:46.706 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:34:46.660 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.working_set set to 75800576
+[2025-10-18 20:34:46.661 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.private_memory set to 24330240
+[2025-10-18 20:34:46.664 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.virtual_memory set to 2480955842560
+[2025-10-18 20:34:46.665 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.gc_total set to 7778136
+[2025-10-18 20:34:46.666 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.cpu.total_processor_time set to 328.125
+[2025-10-18 20:34:46.667 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.cpu.user_processor_time set to 281.25
+[2025-10-18 20:34:46.668 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.threads.count set to 19
+[2025-10-18 20:34:46.669 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.gc.generation_0_collections set to 0
+[2025-10-18 20:34:46.669 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.gc.generation_1_collections set to 0
+[2025-10-18 20:34:46.670 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.gc.generation_2_collections set to 0
+[2025-10-18 20:34:46.713 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:34:47.274 +07:00 INF] InsuranceAgentBot.Services.BotHealthCheckService: Health check passed - Bot: bekind1111_bot, ID: 8399949044
+[2025-10-18 20:35:46.718 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:36:23.250 +07:00 INF] InsuranceAgentBot.HostedServices.MonitoringHostedService: Monitoring service stopped
+[2025-10-18 20:36:23.251 +07:00 ERR] InsuranceAgentBot.HostedServices.FollowUpReminderService: Error occurred while checking follow-up reminders
+System.Threading.Tasks.TaskCanceledException: A task was canceled.
+   at InsuranceAgentBot.HostedServices.FollowUpReminderService.ExecuteAsync(CancellationToken stoppingToken) in D:\BEN\CodeProject\AgentAssist\InsuranceAgentBot\HostedServices\FollowUpReminderService.cs:line 32
+[2025-10-18 20:36:23.260 +07:00 ERR] InsuranceAgentBot.HostedServices.ConversationCleanupService: Error during conversation cleanup
+System.Threading.Tasks.TaskCanceledException: A task was canceled.
+   at InsuranceAgentBot.HostedServices.ConversationCleanupService.ExecuteAsync(CancellationToken stoppingToken) in D:\BEN\CodeProject\AgentAssist\InsuranceAgentBot\HostedServices\ConversationCleanupService.cs:line 27
+[2025-10-18 20:36:23.262 +07:00 INF] InsuranceAgentBot.HostedServices.DailyBriefingHostedService: Daily Briefing Hosted Service is stopping.
+[2025-10-18 20:36:23.262 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is stopping.
+[2025-10-18 20:36:23.263 +07:00 INF] InsuranceAgentBot.HostedServices.RenewalReminderService: Renewal Reminder Service is stopping.
+[2025-10-18 20:40:40.748 +07:00 INF] : Using json data provider - no database initialization needed
+[2025-10-18 20:40:40.774 +07:00 INF] : Starting Insurance Agent Bot...
+[2025-10-18 20:40:40.798 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.working_set set to 41295872
+[2025-10-18 20:40:40.802 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.private_memory set to 12099584
+[2025-10-18 20:40:40.803 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.virtual_memory set to 2480897855488
+[2025-10-18 20:40:40.804 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.memory.gc_total set to 1158032
+[2025-10-18 20:40:40.805 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.cpu.total_processor_time set to 93.75
+[2025-10-18 20:40:40.806 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.cpu.user_processor_time set to 78.125
+[2025-10-18 20:40:40.807 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.threads.count set to 15
+[2025-10-18 20:40:40.807 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.gc.generation_0_collections set to 0
+[2025-10-18 20:40:40.808 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.gc.generation_1_collections set to 0
+[2025-10-18 20:40:40.809 +07:00 INF] InsuranceAgentBot.Services.MetricsService: Gauge system.gc.generation_2_collections set to 0
+[2025-10-18 20:40:40.840 +07:00 INF] InsuranceAgentBot.HostedServices.RenewalReminderService: Renewal Reminder Service is starting.
+[2025-10-18 20:40:40.840 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is starting.
+[2025-10-18 20:40:40.841 +07:00 INF] InsuranceAgentBot.HostedServices.RenewalReminderService: Renewal Reminder Service is working.
+[2025-10-18 20:40:40.841 +07:00 INF] InsuranceAgentBot.HostedServices.DailyBriefingHostedService: Daily Briefing Hosted Service is starting.
+[2025-10-18 20:40:40.842 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is working.
+[2025-10-18 20:40:40.905 +07:00 INF] InsuranceAgentBot.HostedServices.MonitoringHostedService: Monitoring service started
+[2025-10-18 20:40:41.687 +07:00 INF] InsuranceAgentBot.Workers.TelegramBotWorker: Bot 'bekind1111_bot' started.
+[2025-10-18 20:41:12.936 +07:00 INF] InsuranceAgentBot.HostedServices.MonitoringHostedService: Monitoring service stopped
+[2025-10-18 20:41:12.937 +07:00 ERR] InsuranceAgentBot.HostedServices.FollowUpReminderService: Error occurred while checking follow-up reminders
+System.Threading.Tasks.TaskCanceledException: A task was canceled.
+   at InsuranceAgentBot.HostedServices.FollowUpReminderService.ExecuteAsync(CancellationToken stoppingToken) in D:\BEN\CodeProject\AgentAssist\InsuranceAgentBot\HostedServices\FollowUpReminderService.cs:line 32
+[2025-10-18 20:41:12.949 +07:00 ERR] InsuranceAgentBot.HostedServices.ConversationCleanupService: Error during conversation cleanup
+System.Threading.Tasks.TaskCanceledException: A task was canceled.
+   at InsuranceAgentBot.HostedServices.ConversationCleanupService.ExecuteAsync(CancellationToken stoppingToken) in D:\BEN\CodeProject\AgentAssist\InsuranceAgentBot\HostedServices\ConversationCleanupService.cs:line 27
+[2025-10-18 20:41:12.951 +07:00 INF] InsuranceAgentBot.HostedServices.DailyBriefingHostedService: Daily Briefing Hosted Service is stopping.
+[2025-10-18 20:41:12.952 +07:00 INF] InsuranceAgentBot.HostedServices.AppointmentReminderService: Appointment Reminder Service is stopping.
+[2025-10-18 20:41:12.952 +07:00 INF] InsuranceAgentBot.HostedServices.RenewalReminderService: Renewal Reminder Service is stopping.

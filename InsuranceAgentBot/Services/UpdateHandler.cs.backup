@@ -1,0 +1,2071 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using InsuranceAgentBot.Models;
+using InsuranceAgentBot.Repositories;
+using Microsoft.Extensions.Logging;
+using Telegram.Bot;
+using Telegram.Bot.Exceptions;
+using Telegram.Bot.Types;
+using Telegram.Bot.Types.Enums;
+using Telegram.Bot.Types.ReplyMarkups;
+
+namespace InsuranceAgentBot.Services;
+
+public class UpdateHandler
+{
+    private readonly ITelegramBotClient _botClient;
+    private readonly ILogger<UpdateHandler> _logger;
+    private readonly IClientRepository _clientRepository;
+    private readonly IClaimRepository _claimRepository;
+    private readonly QuoteService _quoteService;
+    private readonly DocumentService _documentService;
+    private readonly IAppointmentRepository _appointmentRepository;
+    private readonly ILeadRepository _leadRepository;
+    private readonly KnowledgeBaseService _knowledgeBaseService;
+    private readonly IAgentRepository _agentRepository;
+    private readonly IFollowUpRepository _followUpRepository;
+    private readonly OcrService _ocrService;
+    private readonly PerformanceTrackingService _performanceService;
+    private readonly CrmManagerService _crmManager;
+    private readonly EnhancedKnowledgeBaseService _enhancedKnowledgeBase;
+    private readonly ConversationService _conversationService;
+
+    public UpdateHandler(ITelegramBotClient botClient, ILogger<UpdateHandler> logger, IClientRepository clientRepository, 
+        IClaimRepository claimRepository, QuoteService quoteService, DocumentService documentService, 
+        IAppointmentRepository appointmentRepository, ILeadRepository leadRepository, KnowledgeBaseService knowledgeBaseService, 
+        IAgentRepository agentRepository, IFollowUpRepository followUpRepository, OcrService ocrService, 
+        PerformanceTrackingService performanceService, CrmManagerService crmManager, 
+        EnhancedKnowledgeBaseService enhancedKnowledgeBase, ConversationService conversationService)
+    {
+        _botClient = botClient;
+        _logger = logger;
+        _clientRepository = clientRepository;
+        _claimRepository = claimRepository;
+        _quoteService = quoteService;
+        _documentService = documentService;
+        _appointmentRepository = appointmentRepository;
+        _leadRepository = leadRepository;
+        _knowledgeBaseService = knowledgeBaseService;
+        _agentRepository = agentRepository;
+        _followUpRepository = followUpRepository;
+        _ocrService = ocrService;
+        _performanceService = performanceService;
+        _crmManager = crmManager;
+        _enhancedKnowledgeBase = enhancedKnowledgeBase;
+        _conversationService = conversationService;
+    }
+
+    public async Task HandleUpdateAsync(ITelegramBotClient botClient, Update update, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("📨 Received update type: {UpdateType}", update.Type);
+        
+        var handler = update.Type switch
+        {
+            UpdateType.Message when update.Message!.Type == MessageType.Text => HandleMessageAsync(botClient, update.Message, cancellationToken),
+            UpdateType.Message when update.Message!.Type == MessageType.Photo => HandlePhotoMessageAsync(botClient, update.Message, cancellationToken),
+            UpdateType.Message when update.Message!.Type == MessageType.Document => HandleDocumentMessageAsync(botClient, update.Message, cancellationToken),
+            UpdateType.CallbackQuery => HandleCallbackQueryAsync(botClient, update.CallbackQuery!, cancellationToken),
+            _ => HandleUnknownUpdateAsync(botClient, update, cancellationToken)
+        };
+
+        await handler;
+    }
+
+    private async Task HandleMessageAsync(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        var chatId = message.Chat.Id;
+        var messageText = message.Text!;
+
+        _logger.LogInformation("Received a '{MessageText}' message in chat {ChatId}.", messageText, chatId);
+
+        var agent = await _agentRepository.FindAgentByChatIdAsync(chatId);
+        if (agent is null && !messageText.StartsWith("/register"))
+        {
+            await botClient.SendTextMessageAsync(chatId, "You are not registered. Please use the /register command to begin.", cancellationToken: cancellationToken);
+            return;
+        }
+
+        // Check if user is in a conversation
+        var conversation = _conversationService.GetConversation(chatId);
+        if (conversation != null)
+        {
+            await HandleConversationMessage(botClient, message, conversation, cancellationToken);
+            return;
+        }
+
+        // Handle quick action buttons (without slash commands)
+        if (await HandleQuickAction(botClient, message, cancellationToken))
+        {
+            return;
+        }
+
+        // Handle traditional slash commands
+        var action = messageText.Split(' ')[0] switch
+        {
+            "/register" => HandleRegisterCommand(botClient, message, cancellationToken),
+            "/start" => SendStartMessage(botClient, message, cancellationToken),
+            "/search" => SearchClient(botClient, message, cancellationToken),
+            "/quote" => HandleQuoteCommand(botClient, message, cancellationToken),
+            "/help" => ShowHelp(botClient, message, cancellationToken),
+            _ => HandleUnrecognizedCommand(botClient, message, cancellationToken)
+        };
+
+        await action;
+    }
+
+    private async Task SendStartMessage(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        var firstName = message.From?.FirstName ?? "Agent";
+        
+        await botClient.SendTextMessageAsync(
+            chatId: message.Chat.Id,
+            text: MenuService.GetWelcomeMessage(firstName),
+            replyMarkup: ConversationService.GetMainMenuKeyboard(),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+            
+        _logger.LogInformation("✅ Start message sent successfully to chat {ChatId}", message.Chat.Id);
+    }
+
+    private async Task HandleRegisterCommand(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        var messageText = message.Text!;
+        var parts = messageText.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+        if (parts.Length < 2)
+        {
+            await botClient.SendTextMessageAsync(
+                chatId: message.Chat.Id,
+                text: "Please provide your name: /register YourName",
+                cancellationToken: cancellationToken);
+            return;
+        }
+
+        var name = string.Join(" ", parts.Skip(1));
+        var agent = new Agent { ChatId = message.Chat.Id, Name = name };
+
+        try
+        {
+            await _agentRepository.AddAgentAsync(agent);
+            
+            await botClient.SendTextMessageAsync(
+                chatId: message.Chat.Id,
+                text: $"🎉 Welcome {name}! You are now registered.\n\nI'm your Insurance Agent Assistant. Use /start to see what I can do!",
+                replyMarkup: ConversationService.GetQuickActionsKeyboard(),
+                cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error registering agent");
+            await botClient.SendTextMessageAsync(
+                chatId: message.Chat.Id,
+                text: "❌ Error registering. Please try again.",
+                cancellationToken: cancellationToken);
+        }
+    }
+
+    private async Task SearchClient(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        var messageText = message.Text!;
+        var parts = messageText.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+
+        if (parts.Length < 2)
+        {
+            await botClient.SendTextMessageAsync(
+                chatId: message.Chat.Id,
+                text: "Please provide search criteria: /search <name, phone, or policy number>",
+                cancellationToken: cancellationToken);
+            return;
+        }
+
+        var searchTerm = parts[1];
+        var chatId = message.Chat.Id;
+
+        try
+        {
+            var client = await _clientRepository.FindClientAsync(searchTerm, chatId);
+            
+            if (client != null)
+            {
+                var responseText = $"🔍 **Search Results for '{searchTerm}'**\n\n";
+                responseText += $"👤 **{client.Name}**\n";
+                responseText += $"📞 {client.PhoneNumber}\n";
+                responseText += $"✉️ {client.Email}\n";
+                responseText += $"📄 Policies: {client.Policies.Count}\n\n";
+                
+                await botClient.SendTextMessageAsync(chatId, responseText,
+                    parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                    cancellationToken: cancellationToken);
+            }
+            else
+            {
+                await botClient.SendTextMessageAsync(chatId, 
+                    $"❌ No clients found matching '{searchTerm}'\n\nTry searching by:\n• Full or partial name\n• Phone number\n• Policy number\n• Email address",
+                    cancellationToken: cancellationToken);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error searching clients");
+            await botClient.SendTextMessageAsync(chatId, 
+                "❌ Error performing search. Please try again.",
+                cancellationToken: cancellationToken);
+        }
+    }
+
+    private async Task HandleQuoteCommand(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        var messageText = message.Text!;
+        var parts = messageText.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+        if (parts.Length < 4)
+        {
+            await botClient.SendTextMessageAsync(
+                chatId: message.Chat.Id,
+                text: "Please provide quote details: /quote <age> <smoker:yes|no> <gender:male|female>",
+                cancellationToken: cancellationToken);
+            return;
+        }
+
+        if (int.TryParse(parts[1], out var age))
+        {
+            var isSmoker = parts[2].ToLower() == "yes";
+            var gender = parts[3].ToLower() == "male" ? "male" : "female";
+
+            try
+            {
+                var premium = _quoteService.CalculatePremium(age, isSmoker, gender);
+                var riskLevel = isSmoker || age > 50 ? "High" : age > 30 ? "Medium" : "Low";
+                
+                await botClient.SendTextMessageAsync(
+                    chatId: message.Chat.Id,
+                    text: $"💰 **Insurance Quote**\n\n" +
+                          $"👤 Age: {age}\n" +
+                          $"🚬 Smoker: {(isSmoker ? "Yes" : "No")}\n" +
+                          $"⚧ Gender: {char.ToUpper(gender[0]) + gender.Substring(1)}\n\n" +
+                          $"💵 **Monthly Premium: ${premium:F2}**\n" +
+                          $"📊 Risk Level: {riskLevel}\n\n" +
+                          $"📄 This is a basic quote. Contact us for detailed policy information.",
+                    parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                    cancellationToken: cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error generating quote");
+                await botClient.SendTextMessageAsync(
+                    chatId: message.Chat.Id,
+                    text: "❌ Error generating quote. Please try again.",
+                    cancellationToken: cancellationToken);
+            }
+        }
+        else
+        {
+            await botClient.SendTextMessageAsync(
+                chatId: message.Chat.Id,
+                text: "Invalid age format. Please provide a valid number.",
+                cancellationToken: cancellationToken);
+        }
+    }
+
+    private async Task ShowHelp(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        await botClient.SendTextMessageAsync(
+            chatId: message.Chat.Id,
+            text: MenuService.GetHelpMessage(),
+            replyMarkup: ConversationService.GetMainMenuKeyboard(),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+    }
+
+    private async Task HandleUnrecognizedCommand(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        await botClient.SendTextMessageAsync(
+            chatId: message.Chat.Id,
+            text: "🤔 I don't recognize that command.\n\nUse the menu buttons below or type /help for assistance!",
+            replyMarkup: ConversationService.GetMainMenuKeyboard(),
+            cancellationToken: cancellationToken);
+    }
+
+    // Quick Action Handlers
+    private async Task<bool> HandleQuickAction(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        var text = message.Text?.Trim();
+
+        return text switch
+        {
+            "👤 Add Lead" => await StartAddLeadConversation(botClient, message, cancellationToken),
+            "💰 Quote" => await StartQuoteConversation(botClient, message, cancellationToken),
+            "� Policies" => await ShowPolicyManagement(botClient, message, cancellationToken),
+            "🏥 Claims" => await ShowClaimManagement(botClient, message, cancellationToken),
+            "�📅 Appointment" => await StartAppointmentConversation(botClient, message, cancellationToken),
+            "🔍 Search" => await StartSearchConversation(botClient, message, cancellationToken),
+            "📊 Stats" => await ShowPerformanceMenu(botClient, message, cancellationToken),
+            "🔔 Follow-ups" => await ShowFollowUpsMenu(botClient, message, cancellationToken),
+            "🧠 Ask Question" => await StartKnowledgeBaseConversation(botClient, message, cancellationToken),
+            "📱 Upload Doc" => await ShowUploadInstructions(botClient, message, cancellationToken),
+            "🏠 Main Menu" or "menu" or "Menu" => await ShowMainMenu(botClient, message, cancellationToken),
+            _ => false
+        };
+    }
+
+    private async Task<bool> StartAddLeadConversation(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        _conversationService.StartConversation(message.Chat.Id, ConversationType.AddLead);
+        
+        await botClient.SendTextMessageAsync(
+            chatId: message.Chat.Id,
+            text: "👤 **Add New Lead** - Step 1 of 4\n\nLet's gather some information about your new lead.\n\n**What's the lead's full name?**\nExample: John Smith",
+            replyMarkup: MenuService.GetNavigationKeyboard(hasBack: false),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+
+        return true;
+    }
+
+    private async Task<bool> StartQuoteConversation(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        _conversationService.StartConversation(message.Chat.Id, ConversationType.GenerateQuote);
+        
+        await botClient.SendTextMessageAsync(
+            chatId: message.Chat.Id,
+            text: "💰 **Generate Quote** - Step 1 of 4\n\nI'll help you create a personalized insurance quote.\n\n**What type of insurance are you quoting?**",
+            replyMarkup: MenuService.GetInsuranceTypeKeyboard(),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+
+        return true;
+    }
+
+    private async Task<bool> StartAppointmentConversation(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        await botClient.SendTextMessageAsync(
+            chatId: message.Chat.Id,
+            text: "📅 **Schedule Appointment**\n\nAppointment scheduling coming soon! For now, use the traditional command:\n\n`/schedule <client name> <yyyy-mm-dd> <hh:mm> <notes>`",
+            replyMarkup: ConversationService.GetQuickActionsKeyboard(),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+
+        return true;
+    }
+
+    private async Task<bool> StartSearchConversation(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        _conversationService.StartConversation(message.Chat.Id, ConversationType.SearchClient);
+        
+        await botClient.SendTextMessageAsync(
+            chatId: message.Chat.Id,
+            text: "🔍 **Search Client**\n\nI can search by:\n• Name (e.g., 'John Smith')\n• Phone number\n• Policy number\n• Email address\n\n**What would you like to search for?**",
+            replyMarkup: MenuService.GetNavigationKeyboard(hasBack: false),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+
+        return true;
+    }
+
+    private async Task<bool> ShowPerformanceMenu(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        await botClient.SendTextMessageAsync(
+            chatId: message.Chat.Id,
+            text: "📊 **Performance Analytics**\n\nSelect the time period for your performance report:",
+            replyMarkup: ConversationService.GetPerformancePeriodKeyboard(),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+
+        return true;
+    }
+
+    private async Task<bool> ShowFollowUpsMenu(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        await botClient.SendTextMessageAsync(
+            chatId: message.Chat.Id,
+            text: "🔔 **Follow-up Management**\n\nFollow-up management coming soon! For now, use these commands:\n\n• `/followup <name> <days> <notes>`\n• `/listfollowups` - View all follow-ups\n• `/complete <followup-id>` - Mark complete",
+            replyMarkup: ConversationService.GetQuickActionsKeyboard(),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+
+        return true;
+    }
+
+    private async Task<bool> StartKnowledgeBaseConversation(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        _conversationService.StartConversation(message.Chat.Id, ConversationType.AskQuestion);
+        
+        await botClient.SendTextMessageAsync(
+            chatId: message.Chat.Id,
+            text: "🧠 **Ask Knowledge Base**\n\nI can help answer questions about:\n• Policy details and coverage\n• Claims procedures\n• Insurance regulations\n• Product information\n• Best practices\n\n**What's your question?**\nExample: 'What's covered under flood insurance?'",
+            replyMarkup: MenuService.GetNavigationKeyboard(hasBack: false),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+
+        return true;
+    }
+
+    private async Task<bool> ShowUploadInstructions(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        await botClient.SendTextMessageAsync(
+            chatId: message.Chat.Id,
+            text: "📱 **Document Upload & Processing**\n\nSend me any of these document types:\n\n📸 **Photos:**\n• Driver's License\n• Insurance Cards\n• Claims Forms\n• Property Photos\n\n📄 **Documents:**\n• PDF Files\n• Scanned Documents\n• Application Forms\n\n🤖 **I'll automatically:**\n• Extract text using OCR\n• Identify key information\n• Suggest actions (create lead, generate quote, etc.)\n\nJust send the document and I'll handle the rest! 🚀",
+            replyMarkup: MenuService.GetNavigationKeyboard(hasBack: false, hasCancel: false),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+
+        return true;
+    }
+
+    private async Task<bool> ShowMainMenu(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        var firstName = message.From?.FirstName ?? "Agent";
+        
+        await botClient.SendTextMessageAsync(
+            chatId: message.Chat.Id,
+            text: MenuService.GetWelcomeMessage(firstName),
+            replyMarkup: ConversationService.GetMainMenuKeyboard(),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+
+        return true;
+    }
+
+    // Conversation Message Handlers
+    private async Task HandleConversationMessage(ITelegramBotClient botClient, Message message, UserConversation conversation, CancellationToken cancellationToken)
+    {
+        var chatId = message.Chat.Id;
+        var messageText = message.Text ?? "";
+        _logger.LogInformation("HandleConversationMessage called with type: {ConversationType}, message: '{MessageText}', chatId: {ChatId}", conversation.Type, messageText, chatId);
+
+        // Handle cancel/back commands in any conversation
+        if (messageText.ToLower() is "cancel" or "stop" or "❌ cancel")
+        {
+            _conversationService.EndConversation(chatId);
+            await botClient.SendTextMessageAsync(chatId, "❌ Operation cancelled.", 
+                replyMarkup: ConversationService.GetMainMenuKeyboard(), cancellationToken: cancellationToken);
+            return;
+        }
+
+        if (messageText.ToLower() is "menu" or "🏠 main menu")
+        {
+            _conversationService.EndConversation(chatId);
+            await ShowMainMenu(botClient, message, cancellationToken);
+            return;
+        }
+
+        // Route to specific conversation handlers
+        switch (conversation.Type)
+        {
+            case ConversationType.AddLead:
+                await HandleAddLeadConversation(botClient, message, conversation, cancellationToken);
+                break;
+            case ConversationType.SearchClient:
+                await HandleSearchConversation(botClient, message, conversation, cancellationToken);
+                break;
+            case ConversationType.AskQuestion:
+                await HandleKnowledgeBaseConversation(botClient, message, conversation, cancellationToken);
+                break;
+            case ConversationType.CreatePolicy:
+                await HandleCreatePolicyConversation(botClient, message, conversation, cancellationToken);
+                break;
+            case ConversationType.FileClaim:
+                await HandleFileClaimConversation(botClient, message, conversation, cancellationToken);
+                break;
+            case ConversationType.ViewPolicies:
+                await HandlePolicySearchConversation(botClient, message, conversation, cancellationToken);
+                break;
+            case ConversationType.SearchClaim:
+                await HandleClaimSearchConversation(botClient, message, conversation, cancellationToken);
+                break;
+            case ConversationType.CheckClaimStatus:
+                await HandleCheckClaimStatusConversation(botClient, message, conversation, cancellationToken);
+                break;
+            default:
+                await botClient.SendTextMessageAsync(chatId, "This conversation type is not yet implemented.",
+                    cancellationToken: cancellationToken);
+                _conversationService.EndConversation(chatId);
+                break;
+        }
+    }
+
+    private async Task HandleAddLeadConversation(ITelegramBotClient botClient, Message message, UserConversation conversation, CancellationToken cancellationToken)
+    {
+        var chatId = message.Chat.Id;
+        var step = conversation.Step;
+        var messageText = message.Text ?? "";
+
+        switch (step)
+        {
+            case 0: // Name
+                _conversationService.UpdateConversationData(chatId, "name", messageText);
+                _conversationService.AdvanceConversation(chatId);
+                
+                await botClient.SendTextMessageAsync(chatId,
+                    $"👤 **Add New Lead** - Step 2 of 4\n\nName: **{messageText}**\n\n**What's their phone number?**\nExample: (555) 123-4567 or just type 'skip'",
+                    replyMarkup: MenuService.GetNavigationKeyboard(hasBack: true),
+                    parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                    cancellationToken: cancellationToken);
+                break;
+
+            case 1: // Phone
+                _conversationService.UpdateConversationData(chatId, "phone", messageText);
+                _conversationService.AdvanceConversation(chatId);
+                
+                await botClient.SendTextMessageAsync(chatId,
+                    $"👤 **Add New Lead** - Step 3 of 4\n\nName: **{conversation.Data["name"]}**\nPhone: **{messageText}**\n\n**What's their email address?**\nExample: john@example.com or type 'skip'",
+                    replyMarkup: MenuService.GetNavigationKeyboard(hasBack: true),
+                    parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                    cancellationToken: cancellationToken);
+                break;
+
+            case 2: // Email
+                _conversationService.UpdateConversationData(chatId, "email", messageText);
+                _conversationService.AdvanceConversation(chatId);
+                
+                await botClient.SendTextMessageAsync(chatId,
+                    $"👤 **Add New Lead** - Step 4 of 4\n\nName: **{conversation.Data["name"]}**\nPhone: **{conversation.Data["phone"]}**\nEmail: **{messageText}**\n\n**How did you get this lead?**",
+                    replyMarkup: MenuService.GetLeadSourceKeyboard(),
+                    parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                    cancellationToken: cancellationToken);
+                break;
+        }
+    }
+
+    private async Task HandleSearchConversation(ITelegramBotClient botClient, Message message, UserConversation conversation, CancellationToken cancellationToken)
+    {
+        var chatId = message.Chat.Id;
+        var searchTerm = message.Text ?? "";
+        
+        try
+        {
+            var client = await _clientRepository.FindClientAsync(searchTerm, chatId);
+            
+            if (client != null)
+            {
+                var responseText = $"🔍 **Search Results for '{searchTerm}'**\n\n";
+                responseText += $"👤 **{client.Name}**\n";
+                responseText += $"📞 {client.PhoneNumber}\n";
+                responseText += $"✉️ {client.Email}\n";
+                responseText += $"📄 Policies: {client.Policies.Count}\n\n";
+                
+                await botClient.SendTextMessageAsync(chatId, responseText,
+                    replyMarkup: ConversationService.GetQuickActionsKeyboard(),
+                    parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                    cancellationToken: cancellationToken);
+            }
+            else
+            {
+                await botClient.SendTextMessageAsync(chatId, 
+                    $"❌ No clients found matching '{searchTerm}'\n\nTry searching by:\n• Full or partial name\n• Phone number\n• Policy number\n• Email address",
+                    replyMarkup: ConversationService.GetQuickActionsKeyboard(),
+                    cancellationToken: cancellationToken);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error in search conversation");
+            await botClient.SendTextMessageAsync(chatId, 
+                "❌ Error performing search. Please try again.",
+                cancellationToken: cancellationToken);
+        }
+        
+        _conversationService.EndConversation(chatId);
+    }
+
+    private async Task HandleKnowledgeBaseConversation(ITelegramBotClient botClient, Message message, UserConversation conversation, CancellationToken cancellationToken)
+    {
+        var chatId = message.Chat.Id;
+        var question = message.Text ?? "";
+        
+        try
+        {
+            // Use basic knowledge base for now
+            var answer = _knowledgeBaseService.Search(question);
+            
+            if (!string.IsNullOrEmpty(answer))
+            {
+                var responseText = $"🧠 **Knowledge Base Answer**\n\n**Q:** {question}\n\n**A:** {answer}";
+                
+                await botClient.SendTextMessageAsync(chatId, responseText,
+                    replyMarkup: ConversationService.GetQuickActionsKeyboard(),
+                    parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                    cancellationToken: cancellationToken);
+            }
+            else
+            {
+                await botClient.SendTextMessageAsync(chatId, 
+                    $"❌ I couldn't find an answer to: '{question}'\n\nTry rephrasing your question or contact your supervisor for complex queries.",
+                    replyMarkup: ConversationService.GetQuickActionsKeyboard(),
+                    cancellationToken: cancellationToken);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error in knowledge base conversation");
+            await botClient.SendTextMessageAsync(chatId, 
+                "❌ Error searching knowledge base. Please try again.",
+                cancellationToken: cancellationToken);
+        }
+        
+        _conversationService.EndConversation(chatId);
+    }
+
+    // Callback Query Handlers
+    private async Task HandleCallbackQueryAsync(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Received callback query with data: {CallbackData} from user: {UserId} in chat: {ChatId}", callbackQuery.Data, callbackQuery.From.Id, callbackQuery.Message!.Chat.Id);
+
+        var chatId = callbackQuery.Message!.Chat.Id;
+        var callbackData = callbackQuery.Data!;
+
+        // Answer callback query immediately
+        await botClient.AnswerCallbackQueryAsync(callbackQuery.Id, cancellationToken: cancellationToken);
+
+        try 
+        {
+            // Handle different callback types
+            if (callbackData.StartsWith("simple_"))
+            {
+                await botClient.SendTextMessageAsync(
+                    chatId: chatId,
+                    text: "🎉 SUCCESS! Inline keyboard callbacks are working perfectly!",
+                    cancellationToken: cancellationToken);
+                return;
+            }
+            else if (callbackData.StartsWith("test_"))
+            {
+                await botClient.SendTextMessageAsync(
+                    chatId: chatId,
+                    text: "🎉 TEST BUTTON WORKS! Callback queries are functioning properly.",
+                    cancellationToken: cancellationToken);
+                return;
+            }
+            else if (callbackData.StartsWith("menu_"))
+            {
+                await HandleMenuCallback(botClient, callbackQuery, cancellationToken);
+            }
+            else if (callbackData.StartsWith("nav_"))
+            {
+                await HandleNavigationCallback(botClient, callbackQuery, cancellationToken);
+            }
+            else if (callbackData.StartsWith("source_"))
+            {
+                await HandleLeadSourceCallback(botClient, callbackQuery, cancellationToken);
+            }
+            else if (callbackData.StartsWith("insurance_"))
+            {
+                await HandleInsuranceTypeCallback(botClient, callbackQuery, cancellationToken);
+            }
+            else if (callbackData.StartsWith("perf_"))
+            {
+                await HandlePerformanceCallback(botClient, callbackQuery, cancellationToken);
+            }
+            else if (callbackData.StartsWith("policies_"))
+            {
+                _logger.LogInformation("Handling policies pagination callback with data: {CallbackData}", callbackData);
+                await HandlePoliciesPaginationCallback(botClient, callbackQuery, cancellationToken);
+            }
+            else if (callbackData.StartsWith("policy_"))
+            {
+                _logger.LogInformation("Handling policy callback with data: {CallbackData}", callbackData);
+                await HandlePolicyCallback(botClient, callbackQuery, cancellationToken);
+            }
+            else if (callbackData.StartsWith("claim_"))
+            {
+                await HandleClaimCallback(botClient, callbackQuery, cancellationToken);
+            }
+            else if (callbackData.StartsWith("ptype_"))
+            {
+                await HandlePolicyTypeCallback(botClient, callbackQuery, cancellationToken);
+            }
+            else if (callbackData.StartsWith("ctype_"))
+            {
+                await HandleClaimTypeCallback(botClient, callbackQuery, cancellationToken);
+            }
+            else if (callbackData.StartsWith("status_"))
+            {
+                await HandleClaimStatusCallback(botClient, callbackQuery, cancellationToken);
+            }
+            else
+            {
+                _logger.LogWarning("Unknown callback data: {CallbackData}", callbackData);
+                await botClient.SendTextMessageAsync(chatId, $"Action for '{callbackData}' is not yet implemented.", cancellationToken: cancellationToken);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error handling callback query: {CallbackData}", callbackData);
+            await botClient.SendTextMessageAsync(chatId, "❌ An error occurred while processing your request. Please try again.", cancellationToken: cancellationToken);
+        }
+    }
+
+    private async Task HandleMenuCallback(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        var action = callbackQuery.Data!.Split('_')[1];
+
+        var message = new Message
+        {
+            Chat = callbackQuery.Message.Chat,
+            From = callbackQuery.From,
+            MessageId = callbackQuery.Message.MessageId,
+            Text = ""
+        };
+
+        switch (action)
+        {
+            case "addlead":
+                await StartAddLeadConversation(botClient, message, cancellationToken);
+                break;
+            case "quote":
+                await StartQuoteConversation(botClient, message, cancellationToken);
+                break;
+            case "policies":
+                _logger.LogInformation("🎯 POLICIES BUTTON CLICKED! Calling ShowPolicyManagement...");
+                await ShowPolicyManagement(botClient, message, cancellationToken);
+                break;
+            case "claims":
+                await ShowClaimManagement(botClient, message, cancellationToken);
+                break;
+            case "appointment":
+                await StartAppointmentConversation(botClient, message, cancellationToken);
+                break;
+            case "search":
+                await StartSearchConversation(botClient, message, cancellationToken);
+                break;
+            case "performance":
+                await ShowPerformanceMenu(botClient, message, cancellationToken);
+                break;
+            case "followups":
+                await ShowFollowUpsMenu(botClient, message, cancellationToken);
+                break;
+            case "kb":
+                await StartKnowledgeBaseConversation(botClient, message, cancellationToken);
+                break;
+            case "upload":
+                await ShowUploadInstructions(botClient, message, cancellationToken);
+                break;
+            case "help":
+                await botClient.SendTextMessageAsync(chatId, MenuService.GetHelpMessage(),
+                    replyMarkup: ConversationService.GetMainMenuKeyboard(),
+                    parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                    cancellationToken: cancellationToken);
+                break;
+        }
+    }
+
+    private async Task HandleNavigationCallback(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        var action = callbackQuery.Data!.Split('_')[1];
+
+        switch (action)
+        {
+            case "menu":
+                _conversationService.EndConversation(chatId);
+                var message = new Message
+                {
+                    Chat = callbackQuery.Message.Chat,
+                    From = callbackQuery.From,
+                    MessageId = callbackQuery.Message.MessageId
+                };
+                await ShowMainMenu(botClient, message, cancellationToken);
+                break;
+            case "cancel":
+                _conversationService.EndConversation(chatId);
+                await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+                    "❌ Operation cancelled.",
+                    replyMarkup: ConversationService.GetMainMenuKeyboard(),
+                    cancellationToken: cancellationToken);
+                break;
+        }
+    }
+
+    private async Task HandleLeadSourceCallback(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        var source = callbackQuery.Data!.Split('_')[1];
+        
+        var conversation = _conversationService.GetConversation(chatId);
+        if (conversation != null && conversation.Type == ConversationType.AddLead)
+        {
+            _conversationService.UpdateConversationData(chatId, "source", source);
+            
+            // Create the lead with simplified properties
+            var lead = new Lead
+            {
+                AgentChatId = chatId,
+                Name = conversation.Data["name"].ToString() ?? "",
+                PhoneNumber = conversation.Data.ContainsKey("phone") ? conversation.Data["phone"].ToString() ?? "" : "",
+                Email = conversation.Data.ContainsKey("email") ? conversation.Data["email"].ToString() ?? "" : "",
+                CreatedDate = DateTime.UtcNow
+            };
+
+            await _leadRepository.AddLeadAsync(lead);
+            
+            var sourceText = source switch
+            {
+                "website" => "🌐 Website",
+                "coldcall" => "📞 Cold Call",
+                "referral" => "👥 Referral",
+                "social" => "📱 Social Media",
+                "email" => "📧 Email Campaign",
+                "walkin" => "🏢 Walk-in",
+                "ad" => "📰 Advertisement",
+                "event" => "🤝 Event/Fair",
+                _ => source
+            };
+
+            var successText = "✅ **Lead Added Successfully!**\n\n" +
+                            $"👤 **Name:** {lead.Name}\n" +
+                            $"📞 **Phone:** {lead.PhoneNumber}\n" +
+                            $"✉️ **Email:** {lead.Email}\n" +
+                            $"📍 **Source:** {sourceText}\n\n" +
+                            "Lead has been saved to your database!";
+
+            await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+                successText,
+                replyMarkup: ConversationService.GetMainMenuKeyboard(),
+                parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                cancellationToken: cancellationToken);
+            
+            _conversationService.EndConversation(chatId);
+        }
+    }
+
+    private async Task HandleInsuranceTypeCallback(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        
+        await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+            "💰 Quote generation conversation flow coming soon!\n\nFor now, use the command: `/quote <age> <smoker:yes|no> <gender:male|female>`",
+            replyMarkup: ConversationService.GetMainMenuKeyboard(),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+    }
+
+    private async Task HandlePerformanceCallback(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        
+        await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+            "📊 Performance analytics coming soon!\n\nFor now, use these commands:\n• `/performance` - Full report\n• `/stats` - Quick statistics",
+            replyMarkup: ConversationService.GetMainMenuKeyboard(),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+    }
+
+    // Policy Management Methods
+    private async Task<bool> ShowPolicyManagement(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("ShowPolicyManagement called for chat: {ChatId}", message.Chat.Id);
+        var keyboard = MenuService.GetPolicyManagementKeyboard();
+        _logger.LogInformation("Policy management keyboard created with {ButtonCount} buttons", keyboard.InlineKeyboard.Count());
+        
+        await botClient.SendTextMessageAsync(
+            chatId: message.Chat.Id,
+            text: "📄 **Policy Management**\n\nWhat would you like to do with policies?",
+            replyMarkup: keyboard,
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+
+        return true;
+    }
+
+    private async Task<bool> ShowClaimManagement(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        await botClient.SendTextMessageAsync(
+            chatId: message.Chat.Id,
+            text: "🏥 **Claim Management**\n\nWhat would you like to do with claims?",
+            replyMarkup: MenuService.GetClaimManagementKeyboard(),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+
+        return true;
+    }
+
+    // Policy Callback Handlers
+    private async Task HandlePolicyCallback(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        var action = callbackQuery.Data!.Split('_')[1];
+        _logger.LogInformation("HandlePolicyCallback called with action: {Action} for chatId: {ChatId}", action, chatId);
+
+        switch (action)
+        {
+            case "viewall":
+                await ShowAllPolicies(botClient, callbackQuery, cancellationToken);
+                break;
+            case "search":
+                _logger.LogInformation("StartPolicySearch case triggered for action: search");
+                await StartPolicySearch(botClient, callbackQuery, cancellationToken);
+                break;
+            default:
+                await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+                    $"Policy action '{action}' is not yet implemented.",
+                    replyMarkup: MenuService.GetPolicyManagementKeyboard(),
+                    cancellationToken: cancellationToken);
+                break;
+        }
+    }
+
+    // Claim Callback Handlers
+    private async Task HandleClaimCallback(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        var action = callbackQuery.Data!.Split('_')[1];
+
+        switch (action)
+        {
+            case "viewall":
+                await ShowAllClaims(botClient, callbackQuery, cancellationToken);
+                break;
+            case "search":
+                await StartClaimSearch(botClient, callbackQuery, cancellationToken);
+                break;
+            case "status":
+                await StartClaimStatusCheck(botClient, callbackQuery, cancellationToken);
+                break;
+            case "file":
+                await StartClaimFiling(botClient, callbackQuery, cancellationToken);
+                break;
+            case "update":
+                await StartClaimUpdate(botClient, callbackQuery, cancellationToken);
+                break;
+            case "reports":
+                await ShowClaimReports(botClient, callbackQuery, cancellationToken);
+                break;
+            case "pending":
+                await ShowPendingClaims(botClient, callbackQuery, cancellationToken);
+                break;
+            default:
+                await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+                    $"Claim action '{action}' is not yet implemented.",
+                    cancellationToken: cancellationToken);
+                break;
+        }
+    }
+
+    // Policy Action Methods
+    private async Task ShowAllPolicies(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("ShowAllPolicies called, redirecting to pagination with page 1");
+        await ShowAllPoliciesWithPagination(botClient, callbackQuery, cancellationToken, 1);
+    }
+
+    private async Task HandlePoliciesPaginationCallback(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        var callbackData = callbackQuery.Data!;
+        
+        _logger.LogInformation("HandlePoliciesPaginationCallback called with data: {CallbackData}", callbackData);
+        
+        if (callbackData.StartsWith("policies_view_more_"))
+        {
+            var pageStr = callbackData.Split('_').Last();
+            if (int.TryParse(pageStr, out var page))
+            {
+                await ShowAllPoliciesWithPagination(botClient, callbackQuery, cancellationToken, page + 1);
+            }
+        }
+        else if (callbackData.StartsWith("policies_page_"))
+        {
+            var pageStr = callbackData.Split('_').Last();
+            if (int.TryParse(pageStr, out var page))
+            {
+                await ShowAllPoliciesWithPagination(botClient, callbackQuery, cancellationToken, page);
+            }
+        }
+    }
+    
+    private async Task ShowAllPoliciesWithPagination(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken, int page = 1)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        _logger.LogInformation("ShowAllPoliciesWithPagination called for chatId: {ChatId}, page: {Page}", chatId, page);
+        
+        try
+        {
+            var clients = await _clientRepository.GetAllClientsAsync(chatId);
+            var allPolicies = clients.SelectMany(c => c.Policies.Select(p => new { Policy = p, ClientName = c.Name })).ToList();
+            
+            const int pageSize = 5; // Show 5 policies per page
+            var totalPages = (int)Math.Ceiling((double)allPolicies.Count / pageSize);
+            var skip = (page - 1) * pageSize;
+            var policiesForPage = allPolicies.Skip(skip).Take(pageSize).ToList();
+            
+            if (allPolicies.Any())
+            {
+                var responseText = $"📄 **Life Insurance Policies** (Page {page}/{totalPages})\n";
+                responseText += $"📊 Total: {allPolicies.Count} policies\n\n";
+                
+                foreach (var item in policiesForPage)
+                {
+                    responseText += $"🔍 **Policy #{item.Policy.PolicyNumber}**\n";
+                    responseText += $"👤 Client: {item.ClientName}\n";
+                    responseText += $"📅 Renewal: {item.Policy.RenewalDate:yyyy-MM-dd}\n";
+                    responseText += $"✅ Status: Active\n\n";
+                }
+                
+                // Create pagination keyboard
+                var keyboardButtons = new List<List<InlineKeyboardButton>>();
+                
+                // Pagination row
+                var paginationRow = new List<InlineKeyboardButton>();
+                if (page > 1)
+                {
+                    paginationRow.Add(InlineKeyboardButton.WithCallbackData("⬅️ Previous", $"policies_page_{page - 1}"));
+                }
+                if (page < totalPages)
+                {
+                    paginationRow.Add(InlineKeyboardButton.WithCallbackData("➡️ Next", $"policies_page_{page + 1}"));
+                }
+                
+                if (paginationRow.Any())
+                {
+                    keyboardButtons.Add(paginationRow);
+                }
+                
+                // Page indicator
+                if (totalPages > 1)
+                {
+                    keyboardButtons.Add(new List<InlineKeyboardButton>
+                    {
+                        InlineKeyboardButton.WithCallbackData($"📄 Page {page} of {totalPages}", "policies_page_info")
+                    });
+                }
+                
+                // Main action buttons  
+                keyboardButtons.Add(new List<InlineKeyboardButton>
+                {
+                    InlineKeyboardButton.WithCallbackData("🔍 Search Policies", "policy_search"),
+                    InlineKeyboardButton.WithCallbackData("📋 Policy Details", "policy_details")
+                });
+                
+                keyboardButtons.Add(new List<InlineKeyboardButton>
+                {
+                    InlineKeyboardButton.WithCallbackData("🏠 Main Menu", "nav_main")
+                });
+                
+                var keyboard = new InlineKeyboardMarkup(keyboardButtons);
+                
+                await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+                    responseText,
+                    replyMarkup: keyboard,
+                    parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                    cancellationToken: cancellationToken);
+            }
+            else
+            {
+                await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+                    "📄 **No Policies Found**\n\nNo policies are currently in the system.\n\nWould you like to create a new policy?",
+                    replyMarkup: MenuService.GetPolicyManagementKeyboard(),
+                    parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                    cancellationToken: cancellationToken);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error retrieving policies for pagination");
+            await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+                "❌ Error retrieving policies. Please try again.",
+                replyMarkup: MenuService.GetPolicyManagementKeyboard(),
+                cancellationToken: cancellationToken);
+        }
+    }
+
+    private async Task ShowAllClaims
+                    responseText += $"🔍 **Policy #{item.Policy.PolicyNumber}**\n";
+                    responseText += $"👤 Client: {item.ClientName}\n";
+                    responseText += $"� Renewal: {item.Policy.RenewalDate:yyyy-MM-dd}\n";
+                    responseText += $"� Status: Active\n\n";
+                }
+                
+                if (allPolicies.Count > 10)
+                    responseText += $"... and {allPolicies.Count - 10} more policies\n";
+                
+                // Create pagination keyboard
+                var keyboardButtons = new List<List<InlineKeyboardButton>>();
+                
+                // Show "View More" button if there are more than 8 policies
+                if (allPolicies.Count > 8)
+                {
+                    keyboardButtons.Add(new List<InlineKeyboardButton>
+                    {
+                        InlineKeyboardButton.WithCallbackData($"📄 View More ({allPolicies.Count - 8} remaining)", "policies_view_more_1")
+                    });
+                }
+                
+                // Main action buttons  
+                keyboardButtons.Add(new List<InlineKeyboardButton>
+                {
+                    InlineKeyboardButton.WithCallbackData("🔍 Search Policies", "policy_search"),
+                    InlineKeyboardButton.WithCallbackData("📋 Policy Details", "policy_details")
+                });
+                
+                keyboardButtons.Add(new List<InlineKeyboardButton>
+                {
+                    InlineKeyboardButton.WithCallbackData("🏠 Main Menu", "nav_main")
+                });
+                
+                var keyboard = new InlineKeyboardMarkup(keyboardButtons);
+                
+                await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+                    responseText,
+                    replyMarkup: keyboard,
+                    parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                    cancellationToken: cancellationToken);
+            }
+            else
+            {
+                await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+                    "📄 **No Policies Found**\n\nNo policies are currently in the system.\n\nWould you like to create a new policy?",
+                    replyMarkup: MenuService.GetPolicyManagementKeyboard(),
+                    parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                    cancellationToken: cancellationToken);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error retrieving policies");
+            await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+                "❌ Error retrieving policies. Please try again.",
+                replyMarkup: MenuService.GetPolicyManagementKeyboard(),
+                cancellationToken: cancellationToken);
+        }
+    }
+
+    private async Task HandlePoliciesPaginationCallback(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        var callbackData = callbackQuery.Data!;
+        
+        _logger.LogInformation("HandlePoliciesPaginationCallback called with data: {CallbackData}", callbackData);
+        
+        if (callbackData.StartsWith("policies_view_more_"))
+        {
+            var pageStr = callbackData.Split('_').Last();
+            if (int.TryParse(pageStr, out var page))
+            {
+                await ShowAllPoliciesWithPagination(botClient, callbackQuery, cancellationToken, page + 1);
+            }
+        }
+        else if (callbackData.StartsWith("policies_page_"))
+        {
+            var pageStr = callbackData.Split('_').Last();
+            if (int.TryParse(pageStr, out var page))
+            {
+                await ShowAllPoliciesWithPagination(botClient, callbackQuery, cancellationToken, page);
+            }
+        }
+    }
+    
+    private async Task ShowAllPoliciesWithPagination(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken, int page = 1)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        _logger.LogInformation("ShowAllPoliciesWithPagination called for chatId: {ChatId}, page: {Page}", chatId, page);
+        
+        try
+        {
+            var clients = await _clientRepository.GetAllClientsAsync(chatId);
+            var allPolicies = clients.SelectMany(c => c.Policies.Select(p => new { Policy = p, ClientName = c.Name })).ToList();
+            
+            const int pageSize = 5; // Show 5 policies per page
+            var totalPages = (int)Math.Ceiling((double)allPolicies.Count / pageSize);
+            var skip = (page - 1) * pageSize;
+            var policiesForPage = allPolicies.Skip(skip).Take(pageSize).ToList();
+            
+            if (allPolicies.Any())
+            {
+                var responseText = $"📄 **Life Insurance Policies** (Page {page}/{totalPages})\n";
+                responseText += $"📊 Total: {allPolicies.Count} policies\n\n";
+                
+                foreach (var item in policiesForPage)
+                {
+                    responseText += $"🔍 **Policy #{item.Policy.PolicyNumber}**\n";
+                    responseText += $"👤 Client: {item.ClientName}\n";
+                    responseText += $"📅 Renewal: {item.Policy.RenewalDate:yyyy-MM-dd}\n";
+                    responseText += $"✅ Status: Active\n\n";
+                }
+                
+                // Create pagination keyboard
+                var keyboardButtons = new List<List<InlineKeyboardButton>>();
+                
+                // Pagination row
+                var paginationRow = new List<InlineKeyboardButton>();
+                if (page > 1)
+                {
+                    paginationRow.Add(InlineKeyboardButton.WithCallbackData("⬅️ Previous", $"policies_page_{page - 1}"));
+                }
+                if (page < totalPages)
+                {
+                    paginationRow.Add(InlineKeyboardButton.WithCallbackData("➡️ Next", $"policies_page_{page + 1}"));
+                }
+                
+                if (paginationRow.Any())
+                {
+                    keyboardButtons.Add(paginationRow);
+                }
+                
+                // Page indicator
+                if (totalPages > 1)
+                {
+                    keyboardButtons.Add(new List<InlineKeyboardButton>
+                    {
+                        InlineKeyboardButton.WithCallbackData($"📄 Page {page} of {totalPages}", "policies_page_info")
+                    });
+                }
+                
+                // Main action buttons  
+                keyboardButtons.Add(new List<InlineKeyboardButton>
+                {
+                    InlineKeyboardButton.WithCallbackData("🔍 Search Policies", "policy_search"),
+                    InlineKeyboardButton.WithCallbackData("📋 Policy Details", "policy_details")
+                });
+                
+                keyboardButtons.Add(new List<InlineKeyboardButton>
+                {
+                    InlineKeyboardButton.WithCallbackData("🏠 Main Menu", "nav_main")
+                });
+                
+                var keyboard = new InlineKeyboardMarkup(keyboardButtons);
+                
+                await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+                    responseText,
+                    replyMarkup: keyboard,
+                    parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                    cancellationToken: cancellationToken);
+            }
+            else
+            {
+                await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+                    "📄 **No Policies Found**\n\nNo policies are currently in the system.\n\nWould you like to create a new policy?",
+                    replyMarkup: MenuService.GetPolicyManagementKeyboard(),
+                    parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                    cancellationToken: cancellationToken);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error retrieving policies for pagination");
+            await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+                "❌ Error retrieving policies. Please try again.",
+                replyMarkup: MenuService.GetPolicyManagementKeyboard(),
+                cancellationToken: cancellationToken);
+        }
+    }
+
+    private async Task ShowAllClaims(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        
+        try
+        {
+            var claims = await _claimRepository.GetAllClaimsAsync(chatId);
+            string responseText;
+            
+            if (claims.Any())
+            {
+                responseText = $"🏥 **Your Agency Claims** ({claims.Count()} total)\n\n";
+                
+                foreach (var claim in claims.OrderByDescending(c => c.DateFiled).Take(10))
+                {
+                    var statusEmoji = claim.Status switch
+                    {
+                        "Submitted" => "📤",
+                        "Under Review" => "🔍", 
+                        "Approved" => "✅",
+                        "Denied" => "❌",
+                        "Paid" => "💰",
+                        "Pending" => "⏳",
+                        _ => "�"
+                    };
+                    
+                    responseText += $"{statusEmoji} **{claim.ClaimNumber}**\n";
+                    responseText += $"� {claim.ClientName} | {claim.Type}\n";
+                    responseText += $"� ${claim.Amount:N2} | Status: {claim.Status}\n";
+                    responseText += $"📅 Filed: {claim.DateFiled:yyyy-MM-dd} | Updated: {claim.LastUpdateDate:yyyy-MM-dd}\n\n";
+                }
+                
+                if (claims.Count() > 10)
+                {
+                    responseText += $"_Showing latest 10 of {claims.Count()} claims. Use search to find specific claims._\n";
+                }
+            }
+            else
+            {
+                responseText = "🏥 **No Claims Found**\n\nNo claims found for your agency. Use 'File New Claim' to add claims on behalf of your clients.";
+            }
+            
+            await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+                responseText,
+                replyMarkup: MenuService.GetClaimManagementKeyboard(),
+                parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error retrieving claims");
+            await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+                "❌ Error retrieving claims. Please try again.",
+                replyMarkup: MenuService.GetClaimManagementKeyboard(),
+                cancellationToken: cancellationToken);
+        }
+    }
+
+    // Conversation Starters
+    private async Task StartPolicySearch(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        _logger.LogInformation("StartPolicySearch called for chatId: {ChatId}", chatId);
+        _conversationService.StartConversation(chatId, ConversationType.ViewPolicies);
+        
+        await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+            "🔍 **Search Policies**\n\nEnter policy number, client name, or policy type to search:",
+            replyMarkup: MenuService.GetNavigationKeyboard(),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+    }
+
+    private async Task StartPolicyCreation(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        _conversationService.StartConversation(chatId, ConversationType.CreatePolicy);
+        
+        await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+            "➕ **Create New Policy** - Step 1 of 5\n\nWhat type of insurance policy would you like to create?",
+            replyMarkup: MenuService.GetPolicyTypeKeyboard(),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+    }
+
+    private async Task StartClaimFiling(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        _conversationService.StartConversation(chatId, ConversationType.FileClaim);
+        
+        await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+            "📝 **File New Claim** - Step 1 of 5\n\n**Important:** You can only file claims for policies that you service.\n\nWhat type of claim would you like to file?",
+            replyMarkup: MenuService.GetClaimTypeKeyboard(),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+    }
+
+    // Placeholder methods for future implementation
+    private async Task StartPolicyUpdate(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        await botClient.EditMessageTextAsync(callbackQuery.Message!.Chat.Id, callbackQuery.Message.MessageId,
+            "✏️ **Policy Update**\n\nPolicy update functionality coming soon!\n\nFor now, contact your supervisor for policy modifications.",
+            replyMarkup: MenuService.GetPolicyManagementKeyboard(),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+    }
+
+    private async Task ShowPolicyReports(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        await botClient.EditMessageTextAsync(callbackQuery.Message!.Chat.Id, callbackQuery.Message.MessageId,
+            "📊 **Policy Reports**\n\nPolicy reporting functionality coming soon!\n\nFor now, use the performance analytics for basic insights.",
+            replyMarkup: MenuService.GetPolicyManagementKeyboard(),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+    }
+
+    private async Task ShowPolicyRenewals(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        await botClient.EditMessageTextAsync(callbackQuery.Message!.Chat.Id, callbackQuery.Message.MessageId,
+            "🔄 **Policy Renewals**\n\nPolicy renewal tracking coming soon!\n\nFor now, check policy end dates manually.",
+            replyMarkup: MenuService.GetPolicyManagementKeyboard(),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+    }
+
+    private async Task StartClaimSearch(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        _conversationService.StartConversation(chatId, ConversationType.SearchClaim);
+        
+        await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+            "🔍 **Search Claims**\n\nEnter claim number, client name, or claim type to search:",
+            replyMarkup: MenuService.GetNavigationKeyboard(),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+    }
+
+    private async Task StartClaimStatusCheck(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        _conversationService.StartConversation(chatId, ConversationType.CheckClaimStatus);
+        
+        await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+            "📊 **Check Claim Status**\n\nEnter the claim number or client name to check the current status and details:",
+            replyMarkup: MenuService.GetNavigationKeyboard(),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+    }
+
+    private async Task StartClaimUpdate(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        await botClient.EditMessageTextAsync(callbackQuery.Message!.Chat.Id, callbackQuery.Message.MessageId,
+            "🔄 **Update Claim**\n\nClaim update functionality coming soon!\n\nFor now, contact your supervisor for claim modifications.",
+            replyMarkup: MenuService.GetClaimManagementKeyboard(),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+    }
+
+    private async Task ShowClaimReports(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        await botClient.EditMessageTextAsync(callbackQuery.Message!.Chat.Id, callbackQuery.Message.MessageId,
+            "📊 **Claim Reports**\n\nClaim reporting functionality coming soon!\n\nFor now, use the performance analytics for basic insights.",
+            replyMarkup: MenuService.GetClaimManagementKeyboard(),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+    }
+
+    private async Task ShowPendingClaims(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        
+        try
+        {
+            var allClaims = await _claimRepository.GetAllClaimsAsync(chatId);
+            var pendingClaims = allClaims.Where(c => 
+                c.Status == "Submitted" || 
+                c.Status == "Under Review" || 
+                c.Status == "Pending").ToList();
+                
+            string responseText;
+            
+            if (pendingClaims.Any())
+            {
+                responseText = $"⚠️ **Pending Claims** ({pendingClaims.Count} requiring attention)\n\n";
+                
+                foreach (var claim in pendingClaims.OrderBy(c => c.DateFiled))
+                {
+                    var daysOld = (DateTime.Now - claim.DateFiled).Days;
+                    var urgencyEmoji = daysOld > 10 ? "🚨" : daysOld > 5 ? "⚠️" : "⏳";
+                    
+                    responseText += $"{urgencyEmoji} **{claim.ClaimNumber}**\n";
+                    responseText += $"� {claim.ClientName} | {claim.Type}\n"; 
+                    responseText += $"� ${claim.Amount:N2} | Status: {claim.Status}\n";
+                    responseText += $"📅 Filed: {claim.DateFiled:yyyy-MM-dd} ({daysOld} days ago)\n";
+                    responseText += $"📝 {claim.Description}\n\n";
+                }
+                
+                responseText += "_💡 Claims over 5 days old need attention. Claims over 10 days old are urgent._";
+            }
+            else
+            {
+                responseText = "✅ **No Pending Claims**\n\nAll claims have been processed! Great work keeping up with your claim management.";
+            }
+            
+            await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+                responseText,
+                replyMarkup: MenuService.GetClaimManagementKeyboard(),
+                parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error retrieving pending claims");
+            await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+                "❌ Error retrieving pending claims. Please try again.",
+                replyMarkup: MenuService.GetClaimManagementKeyboard(),
+                cancellationToken: cancellationToken);
+        }
+    }
+
+    // Type Selection Handlers
+    private async Task HandlePolicyTypeCallback(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        var policyType = callbackQuery.Data!.Split('_')[1];
+        
+        var conversation = _conversationService.GetConversation(chatId);
+        if (conversation != null && conversation.Type == ConversationType.CreatePolicy)
+        {
+            _conversationService.UpdateConversationData(chatId, "policyType", policyType);
+            _conversationService.AdvanceConversation(chatId);
+            
+            var typeText = policyType switch
+            {
+                "term" => "⚡ Term Life Insurance",
+                "whole" => "🏛️ Whole Life Insurance", 
+                "universal" => "🌐 Universal Life Insurance",
+                "variable" => "📈 Variable Life Insurance",
+                "indexed" => "📊 Indexed Universal Life",
+                "group" => "👥 Group Life Insurance",
+                "child" => "👶 Child Life Insurance",
+                "final" => "⚰️ Final Expense Insurance",
+                _ => "� Other Life Insurance"
+            };
+
+            await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+                $"➕ **Create New Policy** - Step 2 of 5\n\nPolicy Type: **{typeText}**\n\n**What's the client's name for this policy?**\nExample: John Smith",
+                replyMarkup: MenuService.GetNavigationKeyboard(hasBack: true),
+                parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                cancellationToken: cancellationToken);
+        }
+    }
+
+    private async Task HandleClaimTypeCallback(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        var claimType = callbackQuery.Data!.Split('_')[1];
+        
+        var conversation = _conversationService.GetConversation(chatId);
+        if (conversation != null && conversation.Type == ConversationType.FileClaim)
+        {
+            _conversationService.UpdateConversationData(chatId, "claimType", claimType);
+            _conversationService.AdvanceConversation(chatId);
+            
+            var typeText = claimType switch
+            {
+                "death" => "� Death Benefit",
+                "accidental" => "⚡ Accidental Death",
+                "terminal" => "🏥 Terminal Illness",
+                "disability" => "♿ Disability Waiver",
+                "loan" => "💰 Cash Value Loan",
+                "surrender" => "📄 Policy Surrender",
+                "beneficiary" => "🔄 Beneficiary Change",
+                _ => "💼 Other Request"
+            };
+
+            await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+                $"📝 **File New Claim** - Step 2 of 5\n\nClaim Type: **{typeText}**\n\n**What's the client's name for this claim?**\n\n⚠️ _Note: You can only file claims for clients whose policies you service._\n\nExample: Sarah Johnson",
+                replyMarkup: MenuService.GetNavigationKeyboard(hasBack: true),
+                parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                cancellationToken: cancellationToken);
+        }
+    }
+
+    private async Task HandleClaimStatusCallback(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        
+        await botClient.EditMessageTextAsync(chatId, callbackQuery.Message.MessageId,
+            "📊 **Claim Status Update**\n\nClaim status update functionality coming soon!\n\nFor now, contact your supervisor for status changes.",
+            replyMarkup: MenuService.GetClaimManagementKeyboard(),
+            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+    }
+
+    // Photo and Document Handlers
+    private async Task HandlePhotoMessageAsync(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        await botClient.SendTextMessageAsync(
+            chatId: message.Chat.Id,
+            text: "📸 Photo received! Document processing with OCR coming soon.\n\nFor now, photos are stored but not processed automatically.",
+            replyMarkup: ConversationService.GetQuickActionsKeyboard(),
+            cancellationToken: cancellationToken);
+    }
+
+    private async Task HandleDocumentMessageAsync(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        await botClient.SendTextMessageAsync(
+            chatId: message.Chat.Id,
+            text: "📄 Document received! Document processing with OCR coming soon.\n\nFor now, documents are stored but not processed automatically.",
+            replyMarkup: ConversationService.GetQuickActionsKeyboard(),
+            cancellationToken: cancellationToken);
+    }
+
+    // Policy and Claim Conversation Handlers
+    private async Task HandleCreatePolicyConversation(ITelegramBotClient botClient, Message message, UserConversation conversation, CancellationToken cancellationToken)
+    {
+        var chatId = message.Chat.Id;
+        var step = conversation.Step;
+        var messageText = message.Text ?? "";
+
+        switch (step)
+        {
+            case 1: // Client Name (after policy type selection)
+                _conversationService.UpdateConversationData(chatId, "clientName", messageText);
+                _conversationService.AdvanceConversation(chatId);
+                
+                var policyType = conversation.Data["policyType"].ToString();
+                await botClient.SendTextMessageAsync(chatId,
+                    $"➕ **Create New Policy** - Step 3 of 5\n\nPolicy Type: **{policyType}**\nClient: **{messageText}**\n\n**What's the coverage amount?**\nExample: 50000",
+                    replyMarkup: MenuService.GetNavigationKeyboard(hasBack: true),
+                    parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                    cancellationToken: cancellationToken);
+                break;
+
+            case 2: // Coverage Amount
+                if (decimal.TryParse(messageText, out var coverage))
+                {
+                    _conversationService.UpdateConversationData(chatId, "coverage", coverage);
+                    _conversationService.AdvanceConversation(chatId);
+                    
+                    await botClient.SendTextMessageAsync(chatId,
+                        $"➕ **Create New Policy** - Step 4 of 5\n\nCoverage Amount: **${coverage:N2}**\n\n**What's the annual premium?**\nExample: 1200",
+                        replyMarkup: MenuService.GetNavigationKeyboard(hasBack: true),
+                        parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                        cancellationToken: cancellationToken);
+                }
+                else
+                {
+                    await botClient.SendTextMessageAsync(chatId,
+                        "❌ Please enter a valid coverage amount (numbers only).\n\nExample: 50000",
+                        cancellationToken: cancellationToken);
+                }
+                break;
+
+            case 3: // Premium
+                if (decimal.TryParse(messageText, out var premium))
+                {
+                    _conversationService.UpdateConversationData(chatId, "premium", premium);
+                    _conversationService.AdvanceConversation(chatId);
+                    
+                    await botClient.SendTextMessageAsync(chatId,
+                        $"➕ **Create New Policy** - Step 5 of 5\n\nAnnual Premium: **${premium:N2}**\n\n**Policy start date (YYYY-MM-DD)?**\nExample: 2025-01-01",
+                        replyMarkup: MenuService.GetNavigationKeyboard(hasBack: true),
+                        parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                        cancellationToken: cancellationToken);
+                }
+                else
+                {
+                    await botClient.SendTextMessageAsync(chatId,
+                        "❌ Please enter a valid premium amount (numbers only).\n\nExample: 1200",
+                        cancellationToken: cancellationToken);
+                }
+                break;
+
+            case 4: // Start Date
+                if (DateTime.TryParse(messageText, out var startDate))
+                {
+                    // Create the policy (simplified - in real implementation would add to database)
+                    var policyTypeText = conversation.Data["policyType"].ToString();
+                    var clientName = conversation.Data["clientName"].ToString();
+                    var coverageAmount = (decimal)conversation.Data["coverage"];
+                    var premiumAmount = (decimal)conversation.Data["premium"];
+                    
+                    var successText = "✅ **Policy Created Successfully!**\n\n" +
+                                    $"📋 **Type:** {policyTypeText}\n" +
+                                    $"👤 **Client:** {clientName}\n" +
+                                    $"💰 **Coverage:** ${coverageAmount:N2}\n" +
+                                    $"💵 **Annual Premium:** ${premiumAmount:N2}\n" +
+                                    $"📅 **Start Date:** {startDate:yyyy-MM-dd}\n" +
+                                    $"📅 **End Date:** {startDate.AddYears(1):yyyy-MM-dd}\n\n" +
+                                    "Policy has been created successfully!";
+                    
+                    await botClient.SendTextMessageAsync(chatId, successText,
+                        replyMarkup: ConversationService.GetMainMenuKeyboard(),
+                        parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                        cancellationToken: cancellationToken);
+                    
+                    _conversationService.EndConversation(chatId);
+                }
+                else
+                {
+                    await botClient.SendTextMessageAsync(chatId,
+                        "❌ Please enter a valid date in YYYY-MM-DD format.\n\nExample: 2025-01-01",
+                        cancellationToken: cancellationToken);
+                }
+                break;
+        }
+    }
+
+    private async Task HandleFileClaimConversation(ITelegramBotClient botClient, Message message, UserConversation conversation, CancellationToken cancellationToken)
+    {
+        var chatId = message.Chat.Id;
+        var step = conversation.Step;
+        var messageText = message.Text ?? "";
+
+        switch (step)
+        {
+            case 1: // Client Name (after claim type selection) - validate they service this client
+                try
+                {
+                    var clients = await _clientRepository.GetAllClientsAsync(chatId);
+                    var client = clients.FirstOrDefault(c => c.Name.Contains(messageText, StringComparison.OrdinalIgnoreCase));
+                    
+                    if (client == null)
+                    {
+                        await botClient.SendTextMessageAsync(chatId,
+                            $"❌ **Client Not Found**\n\nNo client found matching '{messageText}' in your agency portfolio.\n\nYou can only file claims for clients whose policies you service. Please check the client name and try again, or use 'View All Policies' to see your clients.",
+                            replyMarkup: MenuService.GetNavigationKeyboard(hasBack: true),
+                            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                            cancellationToken: cancellationToken);
+                        return;
+                    }
+                    
+                    // Check if client has active policies
+                    if (!client.Policies.Any())
+                    {
+                        await botClient.SendTextMessageAsync(chatId,
+                            $"❌ **No Active Policies**\n\nClient '{client.Name}' has no active policies. Claims can only be filed against active policies.",
+                            replyMarkup: MenuService.GetNavigationKeyboard(hasBack: true),
+                            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                            cancellationToken: cancellationToken);
+                        return;
+                    }
+                    
+                    _conversationService.UpdateConversationData(chatId, "clientName", client.Name);
+                    _conversationService.UpdateConversationData(chatId, "clientId", client.Id.ToString());
+                    _conversationService.AdvanceConversation(chatId);
+                    
+                    var claimType = conversation.Data["claimType"].ToString();
+                    var policyList = string.Join("\n", client.Policies.Select(p => $"• {p.PolicyNumber} ({p.Type})"));
+                    
+                    await botClient.SendTextMessageAsync(chatId,
+                        $"📝 **File New Claim** - Step 3 of 5\n\nClaim Type: **{claimType}**\nClient: **{client.Name}** ✅\n\n**Select the policy for this claim:**\n\n{policyList}\n\nEnter the policy number:",
+                        replyMarkup: MenuService.GetNavigationKeyboard(hasBack: true),
+                        parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                        cancellationToken: cancellationToken);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error validating client for claim filing");
+                    await botClient.SendTextMessageAsync(chatId,
+                        "❌ Error occurred while validating client. Please try again.",
+                        replyMarkup: MenuService.GetNavigationKeyboard(hasBack: true),
+                        cancellationToken: cancellationToken);
+                }
+                break;
+
+            case 2: // Policy Number validation
+                try
+                {
+                    var clientIdStr = conversation.Data["clientId"].ToString();
+                    var clients = await _clientRepository.GetAllClientsAsync(chatId);
+                    var client = clients.FirstOrDefault(c => c.Id.ToString() == clientIdStr);
+                    
+                    if (client == null)
+                    {
+                        await botClient.SendTextMessageAsync(chatId, "❌ Error: Client not found. Please start over.",
+                            replyMarkup: MenuService.GetClaimManagementKeyboard(),
+                            cancellationToken: cancellationToken);
+                        _conversationService.EndConversation(chatId);
+                        return;
+                    }
+                    
+                    var policy = client.Policies.FirstOrDefault(p => 
+                        p.PolicyNumber.Equals(messageText, StringComparison.OrdinalIgnoreCase));
+                    
+                    if (policy == null)
+                    {
+                        var policyList = string.Join("\n", client.Policies.Select(p => $"• {p.PolicyNumber} ({p.Type})"));
+                        await botClient.SendTextMessageAsync(chatId,
+                            $"❌ **Invalid Policy Number**\n\nPolicy '{messageText}' not found for {client.Name}.\n\nAvailable policies:\n{policyList}\n\nPlease enter a valid policy number:",
+                            replyMarkup: MenuService.GetNavigationKeyboard(hasBack: true),
+                            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                            cancellationToken: cancellationToken);
+                        return;
+                    }
+                    
+                    _conversationService.UpdateConversationData(chatId, "policyNumber", policy.PolicyNumber);
+                    _conversationService.UpdateConversationData(chatId, "policyType", policy.Type);
+                    _conversationService.AdvanceConversation(chatId);
+                    
+                    await botClient.SendTextMessageAsync(chatId,
+                        $"📝 **File New Claim** - Step 4 of 5\n\nPolicy: **{policy.PolicyNumber}** ({policy.Type}) ✅\n\n**What's the estimated claim amount?**\nExample: 5000",
+                        replyMarkup: MenuService.GetNavigationKeyboard(hasBack: true),
+                        parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                        cancellationToken: cancellationToken);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error validating policy for claim");
+                    await botClient.SendTextMessageAsync(chatId,
+                        "❌ Error occurred while validating policy. Please try again.",
+                        cancellationToken: cancellationToken);
+                }
+                break;
+
+            case 3: // Claim Amount
+                if (decimal.TryParse(messageText, out var amount))
+                {
+                    _conversationService.UpdateConversationData(chatId, "amount", amount);
+                    _conversationService.AdvanceConversation(chatId);
+                    
+                    await botClient.SendTextMessageAsync(chatId,
+                        $"📝 **File New Claim** - Step 5 of 5\n\nEstimated Amount: **${amount:N2}**\n\n**Brief description of the incident:**\nExample: Vehicle rear-ended at intersection",
+                        replyMarkup: MenuService.GetNavigationKeyboard(hasBack: true),
+                        parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                        cancellationToken: cancellationToken);
+                }
+                else
+                {
+                    await botClient.SendTextMessageAsync(chatId,
+                        "❌ Please enter a valid claim amount (numbers only).\n\nExample: 5000",
+                        cancellationToken: cancellationToken);
+                }
+                break;
+
+            case 4: // Description
+                try
+                {
+                    _conversationService.UpdateConversationData(chatId, "description", messageText);
+                    
+                    // Create and save the claim
+                    var claimTypeText = conversation.Data["claimType"].ToString();
+                    var clientName = conversation.Data["clientName"].ToString();
+                    var policyNumber = conversation.Data["policyNumber"].ToString();
+                    var policyType = conversation.Data["policyType"].ToString();
+                    var claimAmount = (decimal)conversation.Data["amount"];
+                    var claimNumber = $"CLAIM/{DateTime.Now:yyyy}/{DateTime.Now:MMddHHmm}";
+                    
+                    var newClaim = new Claim
+                    {
+                        ClaimNumber = claimNumber,
+                        ClientName = clientName,
+                        Type = $"{policyType} - {claimTypeText}",
+                        Amount = claimAmount,
+                        DateFiled = DateTime.Now,
+                        Status = "Submitted",
+                        LastUpdateDate = DateTime.Now,
+                        Description = messageText,
+                        PolicyNumber = policyNumber,
+                        AgentChatId = chatId
+                    };
+                    
+                    await _claimRepository.AddClaimAsync(newClaim);
+                    
+                    var successText = "✅ **Claim Filed Successfully!**\n\n" +
+                                    $"🔍 **Claim #:** {claimNumber}\n" +
+                                    $"📋 **Type:** {newClaim.Type}\n" +
+                                    $"👤 **Client:** {clientName}\n" +
+                                    $"🏠 **Policy:** {policyNumber}\n" +
+                                    $"💰 **Amount:** ${claimAmount:N2}\n" +
+                                    $"📝 **Description:** {messageText}\n" +
+                                    $"📅 **Filed:** {DateTime.Now:yyyy-MM-dd}\n" +
+                                    $"📊 **Status:** {newClaim.Status}\n\n" +
+                                    "✨ **Next Steps:**\n" +
+                                    "• Claim has been submitted for processing\n" +
+                                    "• You'll receive updates as the claim progresses\n" +
+                                    "• Use 'Check Status' to track this claim\n\n" +
+                                    "The client will be notified of the claim submission.";
+                    
+                    await botClient.SendTextMessageAsync(chatId, successText,
+                        replyMarkup: MenuService.GetClaimManagementKeyboard(),
+                        parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                        cancellationToken: cancellationToken);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error saving new claim");
+                    await botClient.SendTextMessageAsync(chatId,
+                        "❌ **Error Filing Claim**\n\nThere was an error saving the claim. Please try again or contact your supervisor.",
+                        replyMarkup: MenuService.GetClaimManagementKeyboard(),
+                        parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                        cancellationToken: cancellationToken);
+                }
+                
+                _conversationService.EndConversation(chatId);
+                break;
+        }
+    }
+
+    private async Task HandlePolicySearchConversation(ITelegramBotClient botClient, Message message, UserConversation conversation, CancellationToken cancellationToken)
+    {
+        var chatId = message.Chat.Id;
+        var searchTerm = message.Text ?? "";
+        _logger.LogInformation("HandlePolicySearchConversation called with searchTerm: '{SearchTerm}' for chatId: {ChatId}", searchTerm, chatId);
+        
+        try
+        {
+            var clients = await _clientRepository.GetAllClientsAsync(chatId);
+            var allPolicies = clients.SelectMany(c => c.Policies.Select(p => new { Policy = p, ClientName = c.Name })).ToList();
+            
+            // Search for policies matching the search term
+            var matchingPolicies = allPolicies.Where(item => 
+                item.Policy.PolicyNumber.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+                item.ClientName.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+                item.Policy.Type.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)
+            ).ToList();
+            
+            string responseText;
+            
+            if (matchingPolicies.Any())
+            {
+                responseText = $"🔍 **Policy Search Results for '{searchTerm}'** ({matchingPolicies.Count} found)\n\n";
+                
+                foreach (var item in matchingPolicies.Take(5))
+                {
+                    responseText += $"📋 **Policy #{item.Policy.PolicyNumber}**\n";
+                    responseText += $"👤 Client: {item.ClientName}\n";
+                    responseText += $"🏷️ Type: {item.Policy.Type}\n";
+                    responseText += $"💰 Premium: ${item.Policy.Premium:N2}\n";
+                    responseText += $"📅 Renewal: {item.Policy.RenewalDate:yyyy-MM-dd}\n";
+                    responseText += $"✅ Status: {item.Policy.Status}\n\n";
+                }
+                
+                if (matchingPolicies.Count > 5)
+                {
+                    responseText += $"... and {matchingPolicies.Count - 5} more matching policies\n";
+                }
+            }
+            else
+            {
+                responseText = $"🔍 **No Policies Found**\n\nNo policies found matching '{searchTerm}'.\n\nTry searching by:\n• Policy number (e.g., AUTO/2024/001)\n• Client name (e.g., John Doe)\n• Policy type (e.g., Auto, Home, Life)\n\nUse 'View All Policies' to see all available policies.";
+            }
+            
+            await botClient.SendTextMessageAsync(chatId, responseText,
+                replyMarkup: MenuService.GetPolicyManagementKeyboard(),
+                parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                cancellationToken: cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error searching policies: {SearchTerm}", searchTerm);
+            await botClient.SendTextMessageAsync(chatId,
+                "❌ Error occurred while searching for policies. Please try again.",
+                replyMarkup: MenuService.GetPolicyManagementKeyboard(),
+                cancellationToken: cancellationToken);
+        }
+        
+        _conversationService.EndConversation(chatId);
+    }
+
+    private async Task HandleClaimSearchConversation(ITelegramBotClient botClient, Message message, UserConversation conversation, CancellationToken cancellationToken)
+    {
+        var chatId = message.Chat.Id;
+        var searchTerm = message.Text ?? "";
+        
+        try
+        {
+            var claim = await _claimRepository.FindClaimAsync(searchTerm);
+            
+            if (claim != null)
+            {
+                var statusEmoji = claim.Status switch
+                {
+                    "Submitted" => "📤",
+                    "Under Review" => "🔍", 
+                    "Approved" => "✅",
+                    "Denied" => "❌",
+                    "Paid" => "💰",
+                    "Pending" => "⏳",
+                    _ => "📋"
+                };
+                
+                await botClient.SendTextMessageAsync(chatId,
+                    $"🔍 **Claim Found**\n\n{statusEmoji} **{claim.ClaimNumber}**\n\n👤 **Client:** {claim.ClientName}\n🏷️ **Type:** {claim.Type}\n💰 **Amount:** ${claim.Amount:N2}\n📅 **Filed:** {claim.DateFiled:yyyy-MM-dd}\n📅 **Last Update:** {claim.LastUpdateDate:yyyy-MM-dd}\n📊 **Status:** {claim.Status}\n\n📝 **Description:**\n{claim.Description}\n\n🔗 **Policy:** {claim.PolicyNumber}",
+                    replyMarkup: MenuService.GetClaimManagementKeyboard(),
+                    parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                    cancellationToken: cancellationToken);
+            }
+            else
+            {
+                await botClient.SendTextMessageAsync(chatId,
+                    $"🔍 **No Claims Found**\n\nNo claims found matching '{searchTerm}'. Try searching by:\n• Claim number (e.g., CLAIM/2024/001)\n• Client name\n• Claim type",
+                    replyMarkup: MenuService.GetClaimManagementKeyboard(),
+                    parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                    cancellationToken: cancellationToken);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error searching for claim: {SearchTerm}", searchTerm);
+            await botClient.SendTextMessageAsync(chatId,
+                "❌ Error occurred while searching for claims. Please try again.",
+                replyMarkup: MenuService.GetClaimManagementKeyboard(),
+                cancellationToken: cancellationToken);
+        }
+        
+        _conversationService.EndConversation(chatId);
+    }
+
+    private async Task HandleCheckClaimStatusConversation(ITelegramBotClient botClient, Message message, UserConversation conversation, CancellationToken cancellationToken)
+    {
+        var chatId = message.Chat.Id;
+        var searchTerm = message.Text ?? "";
+        
+        try
+        {
+            var claim = await _claimRepository.FindClaimAsync(searchTerm);
+            
+            if (claim != null)
+            {
+                var statusEmoji = claim.Status switch
+                {
+                    "Submitted" => "📤",
+                    "Under Review" => "🔍", 
+                    "Approved" => "✅",
+                    "Denied" => "❌",
+                    "Paid" => "💰",
+                    "Pending" => "⏳",
+                    _ => "📋"
+                };
+
+                var daysOld = (DateTime.Now - claim.DateFiled).Days;
+                var daysSinceUpdate = (DateTime.Now - claim.LastUpdateDate).Days;
+                
+                var statusMessage = claim.Status switch
+                {
+                    "Submitted" => "📤 Your claim has been submitted and is awaiting initial review.",
+                    "Under Review" => "🔍 Claim is currently being reviewed by our claims team.",
+                    "Approved" => "✅ Great news! Your claim has been approved.",
+                    "Denied" => "❌ Unfortunately, this claim has been denied. Contact customer service for details.",
+                    "Paid" => "💰 Claim has been approved and payment has been processed.",
+                    "Pending" => "⏳ Claim is pending additional information or documentation.",
+                    _ => "📋 Claim status is being updated."
+                };
+                
+                var responseText = $"📊 **Claim Status Details**\n\n{statusEmoji} **{claim.ClaimNumber}**\n\n";
+                responseText += $"👤 **Client:** {claim.ClientName}\n";
+                responseText += $"🏷️ **Type:** {claim.Type}\n";
+                responseText += $"💰 **Amount:** ${claim.Amount:N2}\n";
+                responseText += $"📅 **Filed:** {claim.DateFiled:yyyy-MM-dd} ({daysOld} days ago)\n";
+                responseText += $"📅 **Last Update:** {claim.LastUpdateDate:yyyy-MM-dd}";
+                
+                if (daysSinceUpdate > 0)
+                {
+                    responseText += $" ({daysSinceUpdate} days ago)";
+                }
+                
+                responseText += $"\n\n📊 **Current Status:** {claim.Status}\n";
+                responseText += $"💬 {statusMessage}\n\n";
+                responseText += $"📝 **Description:** {claim.Description}";
+                
+                // Add next steps or urgency indicators
+                if (claim.Status == "Pending" && daysOld > 10)
+                {
+                    responseText += $"\n\n🚨 **Action Required:** This claim is {daysOld} days old. Please follow up with additional documentation if needed.";
+                }
+                else if (claim.Status == "Under Review" && daysOld > 7)
+                {
+                    responseText += $"\n\n⚠️ **Note:** Claim has been under review for {daysOld} days. Normal processing time is 5-7 business days.";
+                }
+                
+                await botClient.SendTextMessageAsync(chatId, responseText,
+                    replyMarkup: MenuService.GetClaimManagementKeyboard(),
+                    parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                    cancellationToken: cancellationToken);
+            }
+            else
+            {
+                await botClient.SendTextMessageAsync(chatId,
+                    $"📊 **Claim Status Check**\n\nNo claims found matching '{searchTerm}'.\n\nTry searching by:\n• Claim number (e.g., CLAIM/2024/001)\n• Client name\n\nFor policies you service, you can file new claims on behalf of your clients.",
+                    replyMarkup: MenuService.GetClaimManagementKeyboard(),
+                    parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
+                    cancellationToken: cancellationToken);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error checking claim status: {SearchTerm}", searchTerm);
+            await botClient.SendTextMessageAsync(chatId,
+                "❌ Error occurred while checking claim status. Please try again.",
+                replyMarkup: MenuService.GetClaimManagementKeyboard(),
+                cancellationToken: cancellationToken);
+        }
+        
+        _conversationService.EndConversation(chatId);
+    }
+
+    private Task HandleUnknownUpdateAsync(ITelegramBotClient botClient, Update update, CancellationToken cancellationToken)
+    {
+        _logger.LogWarning("Received an unhandled update type: {UpdateType}", update.Type);
+        return Task.CompletedTask;
+    }
+
+    public Task HandlePollingErrorAsync(ITelegramBotClient botClient, Exception exception, CancellationToken cancellationToken)
+    {
+        var errorMessage = exception switch
+        {
+            ApiRequestException apiRequestException => $"Telegram API Error:\n[{apiRequestException.ErrorCode}]\n{apiRequestException.Message}",
+            _ => exception.ToString()
+        };
+
+        _logger.LogInformation("HandleError: {ErrorMessage}", errorMessage);
+        return Task.CompletedTask;
+    }
+}

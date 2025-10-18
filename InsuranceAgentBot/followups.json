@@ -1,0 +1,135 @@
+[
+  {
+    "Id": 1,
+    "AgentChatId": 0,
+    "LeadName": "John Smith",
+    "ClientId": "",
+    "Type": 0,
+    "ScheduledDate": "2025-10-21T07:35:48.4509876Z",
+    "Notes": "Follow up on life insurance quote - he was very interested in the $500K term policy",
+    "IsCompleted": false,
+    "CreatedDate": "2025-10-16T10:30:00",
+    "OriginalContext": "Term Life Quote: $500,000 coverage, 20-year term, $45/month premium",
+    "RescheduleHistory": [
+      {
+        "RescheduledDate": "2025-10-18T07:35:48.4503434Z",
+        "PreviousScheduledDate": "2025-10-18T14:00:00",
+        "NewScheduledDate": "2025-10-21T07:35:48.4503438Z",
+        "Reason": 7,
+        "Notes": "Rescheduled via Telegram bot - Other"
+      }
+    ]
+  },
+  {
+    "Id": 2,
+    "AgentChatId": 0,
+    "LeadName": "Sarah Johnson",
+    "ClientId": "",
+    "Type": 1,
+    "ScheduledDate": "2025-10-17T10:00:00",
+    "Notes": "Check if she\u0027s ready to proceed with universal life policy",
+    "IsCompleted": true,
+    "CreatedDate": "2025-10-15T16:45:00",
+    "OriginalContext": "Universal Life Quote: $300,000 coverage with investment component",
+    "RescheduleHistory": []
+  },
+  {
+    "Id": 3,
+    "AgentChatId": 0,
+    "LeadName": "Mike Davis",
+    "ClientId": "CLIENT-003",
+    "Type": 2,
+    "ScheduledDate": "2025-10-20T11:30:00",
+    "Notes": "Policy renewal discussion - expires in 6 months",
+    "IsCompleted": false,
+    "CreatedDate": "2025-10-16T09:15:00",
+    "OriginalContext": "Policy TERM/2024/003 renewal - discuss increasing coverage amount",
+    "RescheduleHistory": []
+  },
+  {
+    "Id": 4,
+    "AgentChatId": 0,
+    "LeadName": "Lisa Wang",
+    "ClientId": "",
+    "Type": 0,
+    "ScheduledDate": "2025-10-15T15:00:00",
+    "Notes": "New lead from website - interested in family protection plan",
+    "IsCompleted": true,
+    "CreatedDate": "2025-10-13T12:00:00",
+    "OriginalContext": "Website inquiry: Family of 4, looking for comprehensive coverage",
+    "RescheduleHistory": []
+  },
+  {
+    "Id": 5,
+    "AgentChatId": 0,
+    "LeadName": "Robert Chen",
+    "ClientId": "",
+    "Type": 3,
+    "ScheduledDate": "2025-10-19T09:00:00",
+    "Notes": "Send quarterly newsletter and check for referral opportunities",
+    "IsCompleted": false,
+    "CreatedDate": "2025-10-16T14:20:00",
+    "OriginalContext": "Quarterly client touch-base and newsletter distribution",
+    "RescheduleHistory": []
+  },
+  {
+    "Id": 6,
+    "AgentChatId": 0,
+    "LeadName": "Amanda Foster",
+    "ClientId": "",
+    "Type": 1,
+    "ScheduledDate": "2025-10-16T13:00:00",
+    "Notes": "Quote follow-up - she had questions about riders and benefits",
+    "IsCompleted": true,
+    "CreatedDate": "2025-10-14T11:30:00",
+    "OriginalContext": "Whole Life Quote: $250,000 with disability waiver and accidental death",
+    "RescheduleHistory": []
+  },
+  {
+    "Id": 7,
+    "AgentChatId": 0,
+    "LeadName": "David Martinez",
+    "ClientId": "CLIENT-005",
+    "Type": 2,
+    "ScheduledDate": "2025-10-21T16:00:00",
+    "Notes": "Annual policy review and beneficiary update",
+    "IsCompleted": false,
+    "CreatedDate": "2025-10-16T08:45:00",
+    "OriginalContext": "Annual review for Policy UNIV/2024/445 - update beneficiaries",
+    "RescheduleHistory": []
+  },
+  {
+    "Id": 8,
+    "AgentChatId": 0,
+    "LeadName": "Jennifer Taylor",
+    "ClientId": "",
+    "Type": 0,
+    "ScheduledDate": "2025-10-21T07:32:26.3888926Z",
+    "Notes": "Referral from existing client - needs business insurance consultation",
+    "IsCompleted": false,
+    "CreatedDate": "2025-10-12T15:30:00",
+    "OriginalContext": "Referral: Business owner, 15 employees, needs key person insurance",
+    "RescheduleHistory": [
+      {
+        "RescheduledDate": "2025-10-18T07:32:26.3882633Z",
+        "PreviousScheduledDate": "2025-10-14T10:00:00",
+        "NewScheduledDate": "2025-10-21T07:32:26.3882876Z",
+        "Reason": 7,
+        "Notes": "Rescheduled via Telegram bot - Other"
+      }
+    ]
+  },
+  {
+    "Id": 9,
+    "AgentChatId": 1074298543,
+    "LeadName": "John Lee",
+    "ClientId": "",
+    "Type": 3,
+    "ScheduledDate": "2025-10-21T07:37:49",
+    "Notes": "Review application",
+    "IsCompleted": false,
+    "CreatedDate": "2025-10-18T07:38:14.3776041Z",
+    "OriginalContext": "Created via Telegram bot on 2025-10-18",
+    "RescheduleHistory": []
+  }
+]
