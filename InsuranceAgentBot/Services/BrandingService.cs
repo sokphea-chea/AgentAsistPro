@@ -54,18 +54,13 @@ public static class BrandingService
                 new[]
                 {
                     InlineKeyboardButton.WithCallbackData("📅 Appointments", "menu_appointments"),
-                    InlineKeyboardButton.WithCallbackData("📧 Email Quote", "menu_email_quote")
+                    InlineKeyboardButton.WithCallbackData("� Daily Briefing", "menu_briefing")
                 },
                 new[]
                 {
-                    InlineKeyboardButton.WithCallbackData("📊 Daily Briefing", "menu_briefing"),
-                    InlineKeyboardButton.WithCallbackData("📋 Process Claims", "menu_claims")
+                    InlineKeyboardButton.WithCallbackData(" Process Claims", "menu_claims"),
+                    InlineKeyboardButton.WithCallbackData("⚙️ Settings", "menu_settings")
                 },
-                new[]
-                {
-                    InlineKeyboardButton.WithCallbackData("⚙️ Settings", "menu_settings"),
-                    InlineKeyboardButton.WithCallbackData("❓ Help & Support", "menu_help")
-                }
             });
         }
         

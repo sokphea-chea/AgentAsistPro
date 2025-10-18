@@ -34,6 +34,7 @@ public class UpdateHandler
     private readonly ConversationService _conversationService;
     private readonly MetricsService _metricsService;
     private readonly AdminNotificationService _adminNotificationService;
+    private readonly ActionDeduplicationService _actionDeduplicationService;
 
     public UpdateHandler(ITelegramBotClient botClient, ILogger<UpdateHandler> logger, IClientRepository clientRepository, 
         IClaimRepository claimRepository, QuoteService quoteService, DocumentService documentService, 
@@ -41,7 +42,8 @@ public class UpdateHandler
         IMemberRepository memberRepository, IFollowUpRepository followUpRepository, OcrService ocrService, 
         PerformanceTrackingService performanceService, CrmManagerService crmManager, 
         EnhancedKnowledgeBaseService enhancedKnowledgeBase, ConversationService conversationService,
-        MetricsService metricsService, AdminNotificationService adminNotificationService)
+        MetricsService metricsService, AdminNotificationService adminNotificationService, 
+        ActionDeduplicationService actionDeduplicationService)
     {
         _botClient = botClient;
         _logger = logger;
@@ -61,6 +63,7 @@ public class UpdateHandler
         _conversationService = conversationService;
         _metricsService = metricsService;
         _adminNotificationService = adminNotificationService;
+        _actionDeduplicationService = actionDeduplicationService;
     }
 
     public async Task HandleUpdateAsync(ITelegramBotClient botClient, Update update, CancellationToken cancellationToken)
@@ -106,6 +109,21 @@ public class UpdateHandler
         var messageText = message.Text!;
 
         _logger.LogInformation("Received a '{MessageText}' message in chat {ChatId}.", messageText, chatId);
+
+        // Check for duplicate message processing (especially important for conversations)
+        var messageKey = $"{messageText}_{((DateTimeOffset)message.Date).ToUnixTimeSeconds()}";
+        if (!_actionDeduplicationService.ShouldProcessAction(message.From!.Id, messageKey))
+        {
+            _logger.LogInformation("Ignoring duplicate message from user: {UserId}, message: {MessageText}", message.From.Id, messageText);
+            
+            // Track duplicate prevention metric
+            _metricsService.IncrementCounter("bot.duplicates_prevented", 1, new Dictionary<string, string>
+            {
+                { "action_type", "message" },
+                { "message_type", "text" }
+            });
+            return;
+        }
 
         var member = await _memberRepository.FindMemberByChatIdAsync(chatId);
         if (member is null && !messageText.StartsWith("/register"))
@@ -780,32 +798,6 @@ public class UpdateHandler
             chatId: message.Chat.Id,
             text: "💰 **Generate Life Insurance Quote** - Step 1 of 5\n\n❤️ I'll help you create a personalized **life insurance quote**.\n\n**What type of life insurance coverage are you interested in?**\n\n_Select the product type that best fits your client's needs:_",
             replyMarkup: MenuService.GetLifeInsuranceTypeKeyboard(),
-            parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
-            cancellationToken: cancellationToken);
-
-        return true;
-    }
-
-    private async Task<bool> StartEmailQuoteConversation(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
-    {
-        _conversationService.StartConversation(message.Chat.Id, ConversationType.EmailQuote);
-        
-        await botClient.SendTextMessageAsync(
-            chatId: message.Chat.Id,
-            text: "📧 **Email Quote Service** - Step 1 of 3\n\n💌 I'll help you send a professional insurance quote via email.\n\n**First, do you want to:**",
-            replyMarkup: new InlineKeyboardMarkup(new[]
-            {
-                new[]
-                {
-                    InlineKeyboardButton.WithCallbackData("🆕 Create New Quote", "email_create_new"),
-                    InlineKeyboardButton.WithCallbackData("📋 Use Recent Quote", "email_use_recent")
-                },
-                new[]
-                {
-                    InlineKeyboardButton.WithCallbackData("📄 Browse Quote History", "email_browse_history"),
-                    InlineKeyboardButton.WithCallbackData("❌ Cancel", "nav_menu")
-                }
-            }),
             parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
             cancellationToken: cancellationToken);
 
@@ -1822,7 +1814,8 @@ public class UpdateHandler
                          $"🆔 **License #:** {member.LicenseNumber ?? "Not Set"}\n" +
                          $"📝 **Name:** {member.FirstName} {member.LastName}\n" +
                          $"📧 **Email:** {member.Email ?? "Not Set"}\n" +
-                         $"📱 **Phone:** {member.PhoneNumber ?? "Not Set"}\n";
+                         $"📱 **Phone:** {member.PhoneNumber ?? "Not Set"}\n" +
+                         $"🌐 **Language:** {member.PreferredLanguage ?? "English"}\n";
 
         if (!string.IsNullOrEmpty(member.AgencyName))
         {
@@ -1846,11 +1839,12 @@ public class UpdateHandler
             },
             new[]
             {
-                InlineKeyboardButton.WithCallbackData("📊 My Performance", "menu_performance"),
+                InlineKeyboardButton.WithCallbackData("🌐 Language", "profile_language"),
                 InlineKeyboardButton.WithCallbackData("🔔 Notifications", "profile_notifications")
             },
             new[]
             {
+                InlineKeyboardButton.WithCallbackData("📊 My Performance", "menu_performance"),
                 InlineKeyboardButton.WithCallbackData("❌ Deactivate Membership", "profile_deactivate")
             },
             new[]
@@ -1949,9 +1943,6 @@ public class UpdateHandler
                 break;
             case ConversationType.GenerateQuote:
                 await HandleGenerateQuoteConversation(botClient, message, conversation, cancellationToken);
-                break;
-            case ConversationType.EmailQuote:
-                await HandleEmailQuoteConversation(botClient, message, conversation, cancellationToken);
                 break;
             case ConversationType.CustomFollowUp:
                 await HandleCustomFollowUpConversation(botClient, message, conversation, cancellationToken);
@@ -2476,6 +2467,23 @@ public class UpdateHandler
                     CreatedDate = DateTime.UtcNow
                 };
                 
+                // Check for duplicate appointment creation
+                var appointmentData = $"{clientName}_{appointmentDateTime:yyyyMMddHHmm}_{appointmentType}";
+                if (!_actionDeduplicationService.ShouldCreateRecord(chatId, "appointment", appointmentData))
+                {
+                    await botClient.SendTextMessageAsync(
+                        chatId: chatId,
+                        text: "⚠️ **Duplicate Appointment Detected**\n\nA similar appointment creation request was recently processed. Please check your appointments to verify it was created.",
+                        replyMarkup: new InlineKeyboardMarkup(new[]
+                        {
+                            new[] { InlineKeyboardButton.WithCallbackData("📅 View Appointments", "menu_appointment") },
+                            new[] { InlineKeyboardButton.WithCallbackData("🏠 Main Menu", "back_to_menu") }
+                        }),
+                        parseMode: ParseMode.Markdown,
+                        cancellationToken: cancellationToken);
+                    return;
+                }
+                
                 await _appointmentRepository.AddAppointmentAsync(appointment);
                 
                 await botClient.SendTextMessageAsync(
@@ -2525,61 +2533,6 @@ public class UpdateHandler
         }
         
         _conversationService.EndConversation(chatId);
-    }
-
-    // Email Quote Conversation Handler
-    private async Task HandleEmailQuoteConversation(ITelegramBotClient botClient, Message message, UserConversation conversation, CancellationToken cancellationToken)
-    {
-        var chatId = message.Chat.Id;
-        var messageText = message.Text ?? "";
-        var step = conversation.Step;
-
-        switch (step)
-        {
-            case 1: // Client email address collection
-                if (IsValidEmail(messageText))
-                {
-                    _conversationService.UpdateConversationData(chatId, "client_email", messageText);
-                    _conversationService.AdvanceConversation(chatId);
-                    
-                    await botClient.SendTextMessageAsync(chatId,
-                        "✅ **Email Address Recorded**\n\n📧 **Email Quote Service** - Step 3 of 3\n\n**Add a personal message for the client** (optional):\n\nThis will be included in the email along with the quote details.",
-                        replyMarkup: new InlineKeyboardMarkup(new[]
-                        {
-                            new[]
-                            {
-                                InlineKeyboardButton.WithCallbackData("⏭️ Skip Message", "email_skip_message"),
-                                InlineKeyboardButton.WithCallbackData("💼 Use Template", "email_use_template")
-                            },
-                            new[]
-                            {
-                                InlineKeyboardButton.WithCallbackData("❌ Cancel", "nav_menu")
-                            }
-                        }),
-                        parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
-                        cancellationToken: cancellationToken);
-                }
-                else
-                {
-                    await botClient.SendTextMessageAsync(chatId,
-                        "❌ **Invalid Email Format**\n\nPlease enter a valid email address (e.g., client@example.com):",
-                        cancellationToken: cancellationToken);
-                }
-                break;
-
-            case 2: // Personal message (optional)
-                _conversationService.UpdateConversationData(chatId, "personal_message", messageText);
-                await SendEmailQuote(botClient, chatId, conversation, cancellationToken);
-                break;
-
-            default:
-                await botClient.SendTextMessageAsync(chatId,
-                    "❌ Something went wrong with the email quote process. Let's start over.",
-                    replyMarkup: await GetLocalizedMainMenuKeyboard(chatId),
-                    cancellationToken: cancellationToken);
-                _conversationService.EndConversation(chatId);
-                break;
-        }
     }
 
     private async Task HandleCustomFollowUpConversation(ITelegramBotClient botClient, Message message, UserConversation conversation, CancellationToken cancellationToken)
@@ -2906,6 +2859,40 @@ public class UpdateHandler
 
         var chatId = callbackQuery.Message!.Chat.Id;
         var callbackData = callbackQuery.Data!;
+        var userId = callbackQuery.From.Id;
+
+        // Check for duplicate action before processing
+        if (!_actionDeduplicationService.ShouldProcessAction(userId, callbackData))
+        {
+            _logger.LogInformation("Ignoring duplicate callback action: {CallbackData} from user: {UserId}", callbackData, userId);
+            
+            // Track duplicate prevention metric
+            _metricsService.IncrementCounter("bot.duplicates_prevented", 1, new Dictionary<string, string>
+            {
+                { "action_type", "callback" },
+                { "callback_data", callbackData.Split('_')[0] }
+            });
+            
+            // Provide specific feedback for record creation actions
+            if (IsRecordCreationAction(callbackData))
+            {
+                var actionType = callbackData.StartsWith("source_") ? "lead" :
+                               callbackData.Contains("quote") ? "quote" :
+                               callbackData.Contains("appointment") ? "appointment" :
+                               callbackData.Contains("claim") ? "claim" : "general";
+                               
+                await ShowDuplicateActionMessage(botClient, callbackQuery, actionType, cancellationToken);
+            }
+            else
+            {
+                // Still answer the callback query to remove the loading state
+                await botClient.AnswerCallbackQueryAsync(callbackQuery.Id, 
+                    text: "⏳ Processing previous request...", 
+                    showAlert: false, 
+                    cancellationToken: cancellationToken);
+            }
+            return;
+        }
 
         // Answer callback query immediately
         await botClient.AnswerCallbackQueryAsync(callbackQuery.Id, cancellationToken: cancellationToken);
@@ -3068,6 +3055,10 @@ public class UpdateHandler
             {
                 await HandleProfileCallback(botClient, callbackQuery, cancellationToken);
             }
+            else if (callbackData.StartsWith("language_select_"))
+            {
+                await HandleLanguageSelectionCallback(botClient, callbackQuery, cancellationToken);
+            }
             else if (callbackData.StartsWith("profile_edit_") || callbackData.StartsWith("profile_change_") || 
                      callbackData.StartsWith("profile_confirm_") || callbackData.StartsWith("notifications_"))
             {
@@ -3130,11 +3121,6 @@ public class UpdateHandler
                 _logger.LogInformation("Handling quote form callback with data: {CallbackData}", callbackData);
                 await HandleQuoteFormCallback(botClient, callbackQuery, cancellationToken);
             }
-            else if (callbackData.StartsWith("email_"))
-            {
-                _logger.LogInformation("Handling email quote callback with data: {CallbackData}", callbackData);
-                await HandleEmailQuoteCallback(botClient, callbackQuery, cancellationToken);
-            }
             else
             {
                 _logger.LogWarning("Unknown callback data: {CallbackData}", callbackData);
@@ -3172,13 +3158,6 @@ public class UpdateHandler
             case "quote":
                 await StartQuoteConversation(botClient, message, cancellationToken);
                 break;
-            case "email":
-                if (action.Contains("quote"))
-                {
-                    await StartEmailQuoteConversation(botClient, message, cancellationToken);
-                    break;
-                }
-                goto default;
             case "policies":
                 _logger.LogInformation("🎯 POLICIES BUTTON CLICKED! Calling ShowPolicyManagement...");
                 await ShowPolicyManagement(botClient, message, cancellationToken);
@@ -3238,6 +3217,9 @@ public class UpdateHandler
                 break;
             case "security":
                 await ShowSecurityOptions(botClient, callbackQuery, cancellationToken);
+                break;
+            case "language":
+                await ShowLanguageSelection(botClient, callbackQuery, cancellationToken);
                 break;
             case "notifications":
                 await ShowNotificationSettings(botClient, callbackQuery, cancellationToken);
@@ -3385,6 +3367,53 @@ public class UpdateHandler
                   "• Follow-up reminders\n" +
                   "• Performance updates\n\n" +
                   "Select a category to customize:",
+            replyMarkup: keyboard,
+            parseMode: ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+    }
+
+    private async Task ShowLanguageSelection(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        var member = await _memberRepository.FindMemberByChatIdAsync(callbackQuery.Message!.Chat.Id);
+        var currentLanguage = member?.PreferredLanguage ?? "English";
+
+        var keyboard = new InlineKeyboardMarkup(new[]
+        {
+            new[]
+            {
+                InlineKeyboardButton.WithCallbackData(
+                    currentLanguage == "English" ? "✅ English" : "🌐 English", 
+                    "language_select_English"),
+                InlineKeyboardButton.WithCallbackData(
+                    currentLanguage == "Khmer" ? "✅ ខ្មែរ (Khmer)" : "🌐 ខ្មែរ (Khmer)", 
+                    "language_select_Khmer")
+            },
+            new[]
+            {
+                InlineKeyboardButton.WithCallbackData(
+                    currentLanguage == "Myanmar" ? "✅ မြန်မာ (Myanmar)" : "🌐 မြန်မာ (Myanmar)", 
+                    "language_select_Myanmar"),
+                InlineKeyboardButton.WithCallbackData(
+                    currentLanguage == "Laos" ? "✅ ລາວ (Laos)" : "🌐 ລາວ (Laos)", 
+                    "language_select_Laos")
+            },
+            new[]
+            {
+                InlineKeyboardButton.WithCallbackData("👤 Back to Profile", "menu_profile")
+            }
+        });
+
+        await botClient.EditMessageTextAsync(
+            chatId: callbackQuery.Message!.Chat.Id,
+            messageId: callbackQuery.Message.MessageId,
+            text: "🌐 **Language Preferences**\n\n" +
+                  $"**Current Language:** {currentLanguage}\n\n" +
+                  "Select your preferred language for the bot interface:\n\n" +
+                  "• 🌐 English - Default interface language\n" +
+                  "• 🌐 ខ្មែរ (Khmer) - Cambodian language support\n" +
+                  "• 🌐 မြန်မာ (Myanmar) - Myanmar language support\n" +
+                  "• 🌐 ລາວ (Laos) - Lao language support\n\n" +
+                  "Your language choice will be saved and applied to all future interactions.",
             replyMarkup: keyboard,
             parseMode: ParseMode.Markdown,
             cancellationToken: cancellationToken);
@@ -3539,6 +3568,62 @@ public class UpdateHandler
             }),
             parseMode: ParseMode.Markdown,
             cancellationToken: cancellationToken);
+    }
+
+    private async Task HandleLanguageSelectionCallback(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
+    {
+        var chatId = callbackQuery.Message!.Chat.Id;
+        var callbackData = callbackQuery.Data!;
+        
+        // Extract language from callback data (format: "language_select_English")
+        var selectedLanguage = callbackData.Split('_')[2];
+        
+        // Get the member from repository
+        var member = await _memberRepository.FindMemberByChatIdAsync(chatId);
+        if (member == null)
+        {
+            await botClient.SendTextMessageAsync(chatId, 
+                "❌ Error: Member profile not found.",
+                replyMarkup: ConversationService.GetMainMenuKeyboard(),
+                cancellationToken: cancellationToken);
+            return;
+        }
+
+        // Update member's preferred language
+        member.PreferredLanguage = selectedLanguage;
+        await _memberRepository.UpdateMemberAsync(member);
+
+        // Get the display name for the selected language
+        var languageDisplayName = selectedLanguage switch
+        {
+            "English" => "English",
+            "Khmer" => "ខ្មែរ (Khmer)", 
+            "Myanmar" => "မြန်မာ (Myanmar)",
+            "Laos" => "ລາວ (Laos)",
+            _ => "English"
+        };
+
+        // Show confirmation message
+        await botClient.EditMessageTextAsync(
+            chatId: chatId,
+            messageId: callbackQuery.Message.MessageId,
+            text: $"✅ **Language Updated Successfully!**\n\n" +
+                  $"Your preferred language has been set to: **{languageDisplayName}**\n\n" +
+                  "Your language preference will be applied to all future bot interactions. " +
+                  "You can change this setting anytime through your profile.",
+            replyMarkup: new InlineKeyboardMarkup(new[]
+            {
+                new[]
+                {
+                    InlineKeyboardButton.WithCallbackData("👤 Back to Profile", "menu_profile"),
+                    InlineKeyboardButton.WithCallbackData("🏠 Main Menu", "back_to_menu")
+                }
+            }),
+            parseMode: ParseMode.Markdown,
+            cancellationToken: cancellationToken);
+
+        // Log the language change for auditing
+        _logger.LogInformation("Member {MemberId} changed language preference to {Language}", member.LicenseNumber, selectedLanguage);
     }
 
     private async Task HandleAgentReactivation(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
@@ -3929,6 +4014,24 @@ public class UpdateHandler
                 CreatedDate = DateTime.UtcNow
             };
 
+            // Check for duplicate lead creation
+            var leadData = $"{lead.Name}_{lead.PhoneNumber}_{lead.Email}";
+            if (!_actionDeduplicationService.ShouldCreateRecord(callbackQuery.From.Id, "lead", leadData))
+            {
+                await botClient.EditMessageTextAsync(
+                    chatId: chatId,
+                    messageId: callbackQuery.Message.MessageId,
+                    text: "⚠️ **Duplicate Lead Detected**\n\nA similar lead creation request was recently processed. Please check your leads list to verify the record was created.",
+                    replyMarkup: new InlineKeyboardMarkup(new[]
+                    {
+                        new[] { InlineKeyboardButton.WithCallbackData("📋 View My Leads", "menu_leads") },
+                        new[] { InlineKeyboardButton.WithCallbackData("🏠 Main Menu", "back_to_menu") }
+                    }),
+                    parseMode: ParseMode.Markdown,
+                    cancellationToken: cancellationToken);
+                return;
+            }
+
             await _leadRepository.AddLeadAsync(lead);
             
             var sourceText = source switch
@@ -3957,8 +4060,99 @@ public class UpdateHandler
                 parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
                 cancellationToken: cancellationToken);
             
+            // Mark lead creation as completed
+            _actionDeduplicationService.CompleteAction(callbackQuery.From.Id, $"create_lead_{leadData}");
+            
             _conversationService.EndConversation(chatId);
         }
+    }
+
+    /// <summary>
+    /// Creates inline keyboard with disabled buttons to prevent duplicate clicks
+    /// </summary>
+    /// <param name="originalButtons">Original button configuration</param>
+    /// <param name="processingText">Text to show on disabled buttons</param>
+    /// <returns>Modified keyboard with disabled buttons</returns>
+    private InlineKeyboardMarkup CreateDisabledKeyboard(InlineKeyboardButton[][] originalButtons, string processingText = "⏳ Processing...")
+    {
+        var disabledButtons = originalButtons.Select(row =>
+            row.Select(button => InlineKeyboardButton.WithCallbackData(processingText, "processing")).ToArray()
+        ).ToArray();
+        
+        return new InlineKeyboardMarkup(disabledButtons);
+    }
+
+    /// <summary>
+    /// Checks if an action involves record creation and should have stricter deduplication
+    /// </summary>
+    /// <param name="callbackData">The callback data to check</param>
+    /// <returns>True if this is a record creation action</returns>
+    private bool IsRecordCreationAction(string callbackData)
+    {
+        var creationActions = new[]
+        {
+            "source_", // Lead source selection (creates lead)
+            "quote_submit", // Quote submission
+            "appointment_confirm", // Appointment confirmation
+            "claim_submit", // Claim submission
+            "followup_create", // Follow-up creation
+            "policy_create" // Policy creation
+        };
+
+        return creationActions.Any(action => callbackData.StartsWith(action) || callbackData.Contains(action));
+    }
+
+    /// <summary>
+    /// Shows a user-friendly message for duplicate actions
+    /// </summary>
+    /// <param name="botClient">Bot client</param>
+    /// <param name="callbackQuery">The callback query</param>
+    /// <param name="actionType">Type of action that was duplicated</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    private async Task ShowDuplicateActionMessage(ITelegramBotClient botClient, CallbackQuery callbackQuery, string actionType, CancellationToken cancellationToken)
+    {
+        var message = actionType.ToLower() switch
+        {
+            "lead" => "A lead creation is already in progress. Please wait a moment before trying again.",
+            "appointment" => "An appointment is being scheduled. Please wait for confirmation.",
+            "quote" => "A quote is being generated. Please wait for the results.",
+            "claim" => "A claim is being processed. Please wait for confirmation.",
+            _ => "This action is currently being processed. Please wait a moment."
+        };
+
+        await botClient.AnswerCallbackQueryAsync(
+            callbackQuery.Id,
+            text: $"⏳ {message}",
+            showAlert: true,
+            cancellationToken: cancellationToken);
+    }
+
+    /// <summary>
+    /// Admin command to get deduplication statistics
+    /// </summary>
+    /// <param name="botClient">Bot client</param>
+    /// <param name="message">Message with admin command</param>
+    /// <param name="cancellationToken">Cancellation token</param>
+    private async Task HandleAdminStatsCommand(ITelegramBotClient botClient, Message message, CancellationToken cancellationToken)
+    {
+        var chatId = message.Chat.Id;
+        var stats = _actionDeduplicationService.GetStatistics();
+        
+        var statsText = "📊 **Action Deduplication Statistics**\n\n" +
+                       $"🔄 **Total Tracked Actions:** {stats["TotalTrackedActions"]}\n" +
+                       $"⏱️ **Deduplication Window:** {stats["DeduplicationWindowSeconds"]} seconds\n" +
+                       $"👥 **Active Users:** {stats["UniqueUsers"]}\n\n" +
+                       $"📈 **Bot Metrics:**\n" +
+                       $"• Updates Processed: {_metricsService.GetCounter("bot.updates_received")}\n" +
+                       $"• Callbacks Handled: {_metricsService.GetCounter("bot.callbacks_handled")}\n" +
+                       $"• Duplicates Prevented: {_metricsService.GetCounter("bot.duplicates_prevented")}\n\n" +
+                       $"🕐 **Generated:** {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC";
+
+        await botClient.SendTextMessageAsync(
+            chatId: chatId,
+            text: statsText,
+            parseMode: ParseMode.Markdown,
+            cancellationToken: cancellationToken);
     }
 
     private async Task HandleInsuranceTypeCallback(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
@@ -8732,232 +8926,5 @@ public class UpdateHandler
                 replyMarkup: await GetLocalizedMainMenuKeyboard(chatId),
                 cancellationToken: cancellationToken);
         }
-    }
-
-    // Email Quote Callback Handler
-    private async Task HandleEmailQuoteCallback(ITelegramBotClient botClient, CallbackQuery callbackQuery, CancellationToken cancellationToken)
-    {
-        var chatId = callbackQuery.Message!.Chat.Id;
-        var callbackData = callbackQuery.Data!;
-        var conversation = _conversationService.GetConversation(chatId);
-
-        try
-        {
-            switch (callbackData)
-            {
-                case "email_create_new":
-                    // Start new quote creation and then proceed to email
-                    _conversationService.StartConversation(chatId, ConversationType.GenerateQuote);
-                    
-                    await botClient.EditMessageTextAsync(
-                        chatId: chatId,
-                        messageId: callbackQuery.Message.MessageId,
-                        text: "💰 **Generate Life Insurance Quote** - Step 1 of 5\n\n❤️ I'll help you create a personalized **life insurance quote** that we'll email to your client.\n\n**What type of life insurance coverage are you interested in?**\n\n_Select the product type that best fits your client's needs:_",
-                        replyMarkup: MenuService.GetLifeInsuranceTypeKeyboard(),
-                        parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
-                        cancellationToken: cancellationToken);
-                    break;
-
-                case "email_use_recent":
-                    // For now, simulate getting the most recent quote
-                    await botClient.EditMessageTextAsync(
-                        chatId: chatId,
-                        messageId: callbackQuery.Message.MessageId,
-                        text: "📧 **Email Quote Service** - Step 2 of 3\n\n**Enter the client's email address:**\n\nExample: john.smith@email.com",
-                        parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
-                        cancellationToken: cancellationToken);
-                    
-                    if (conversation != null && conversation.Type == ConversationType.EmailQuote)
-                    {
-                        conversation.Step = 1;
-                        _conversationService.UpdateConversationData(chatId, "quote_source", "recent");
-                    }
-                    break;
-
-                case "email_browse_history":
-                    await botClient.EditMessageTextAsync(
-                        chatId: chatId,
-                        messageId: callbackQuery.Message.MessageId,
-                        text: "📄 **Quote History**\n\n📊 Recent Quotes:\n\n1️⃣ Term Life $250K - Age 35, Non-Smoker - $28.50/month\n2️⃣ Whole Life $500K - Age 42, Smoker - $156.75/month\n3️⃣ Universal Life $1M - Age 50, Non-Smoker - $245.20/month\n\n**Select a quote to email:**",
-                        replyMarkup: new InlineKeyboardMarkup(new[]
-                        {
-                            new[]
-                            {
-                                InlineKeyboardButton.WithCallbackData("1️⃣ Term Life $250K", "email_select_quote_1"),
-                                InlineKeyboardButton.WithCallbackData("2️⃣ Whole Life $500K", "email_select_quote_2")
-                            },
-                            new[]
-                            {
-                                InlineKeyboardButton.WithCallbackData("3️⃣ Universal Life $1M", "email_select_quote_3"),
-                                InlineKeyboardButton.WithCallbackData("🔙 Back", "menu_email_quote")
-                            }
-                        }),
-                        parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
-                        cancellationToken: cancellationToken);
-                    break;
-
-                case var data when data.StartsWith("email_select_quote_"):
-                    var quoteId = data.Replace("email_select_quote_", "");
-                    
-                    await botClient.EditMessageTextAsync(
-                        chatId: chatId,
-                        messageId: callbackQuery.Message.MessageId,
-                        text: "📧 **Email Quote Service** - Step 2 of 3\n\n**Enter the client's email address:**\n\nExample: john.smith@email.com",
-                        parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
-                        cancellationToken: cancellationToken);
-                    
-                    if (conversation != null && conversation.Type == ConversationType.EmailQuote)
-                    {
-                        conversation.Step = 1;
-                        _conversationService.UpdateConversationData(chatId, "selected_quote", quoteId);
-                    }
-                    break;
-
-                case "email_skip_message":
-                    if (conversation != null && conversation.Type == ConversationType.EmailQuote)
-                    {
-                        _conversationService.UpdateConversationData(chatId, "personal_message", "");
-                        await SendEmailQuote(botClient, chatId, conversation, cancellationToken);
-                    }
-                    break;
-
-                case "email_use_template":
-                    if (conversation != null && conversation.Type == ConversationType.EmailQuote)
-                    {
-                        var templateMessage = "Dear [Client Name],\n\nI hope this email finds you well. As discussed, I've prepared a personalized life insurance quote based on your needs and preferences.\n\nPlease review the attached quote details and let me know if you have any questions. I'm here to help you understand your coverage options and find the best solution for you and your family.\n\nBest regards,\n[Your Name]\nLicensed Insurance Agent";
-                        
-                        _conversationService.UpdateConversationData(chatId, "personal_message", templateMessage);
-                        await SendEmailQuote(botClient, chatId, conversation, cancellationToken);
-                    }
-                    break;
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error handling email quote callback: {CallbackData}", callbackData);
-            await botClient.SendTextMessageAsync(
-                chatId: chatId,
-                text: "❌ **Error**\n\nSorry, there was an error processing your email quote request. Please try again.",
-                replyMarkup: await GetLocalizedMainMenuKeyboard(chatId),
-                cancellationToken: cancellationToken);
-        }
-    }
-
-    // Email Quote Helper Methods
-    private async Task SendEmailQuote(ITelegramBotClient botClient, long chatId, UserConversation conversation, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var clientEmail = conversation.Data.GetValueOrDefault("client_email", "")?.ToString() ?? "";
-            var personalMessage = conversation.Data.GetValueOrDefault("personal_message", "")?.ToString() ?? "";
-            var selectedQuote = conversation.Data.GetValueOrDefault("selected_quote", "")?.ToString() ?? "";
-
-            // Create email content
-            var subject = "Your Personalized Life Insurance Quote";
-            var emailBody = CreateQuoteEmailBody(personalMessage, selectedQuote, chatId);
-
-            // In a real implementation, you would use an email service here
-            // For now, we'll simulate sending the email
-            
-            var successMessage = $"✅ **Email Quote Sent Successfully!**\n\n" +
-                                $"📧 **Sent to:** {clientEmail}\n" +
-                                $"📬 **Subject:** {subject}\n" +
-                                $"⏰ **Sent:** {DateTime.Now:MMM dd, yyyy 'at' h:mm tt}\n\n" +
-                                $"📋 **Email Content Preview:**\n" +
-                                $"• Professional quote presentation\n" +
-                                $"• Coverage details and benefits\n" +
-                                $"• Premium breakdown\n" +
-                                $"• Next steps and contact information\n\n" +
-                                $"💡 **Pro Tip:** Follow up with the client in 2-3 business days to discuss the quote and answer any questions.";
-
-            await botClient.SendTextMessageAsync(
-                chatId: chatId,
-                text: successMessage,
-                replyMarkup: new InlineKeyboardMarkup(new[]
-                {
-                    new[]
-                    {
-                        InlineKeyboardButton.WithCallbackData("📅 Schedule Follow-up", "followup_email_quote_3"),
-                        InlineKeyboardButton.WithCallbackData("📧 Send Another", "menu_email_quote")
-                    },
-                    new[]
-                    {
-                        InlineKeyboardButton.WithCallbackData("📋 Create Lead", "menu_leads"),
-                        InlineKeyboardButton.WithCallbackData("🏠 Main Menu", "nav_main")
-                    }
-                }),
-                parseMode: Telegram.Bot.Types.Enums.ParseMode.Markdown,
-                cancellationToken: cancellationToken);
-
-            _conversationService.EndConversation(chatId);
-            
-            _logger.LogInformation("Email quote sent successfully for chat {ChatId} to {Email}", chatId, clientEmail);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error sending email quote for chat {ChatId}", chatId);
-            await botClient.SendTextMessageAsync(
-                chatId: chatId,
-                text: "❌ **Error Sending Email**\n\nThere was an error sending the email quote. Please check the email address and try again.",
-                replyMarkup: await GetLocalizedMainMenuKeyboard(chatId),
-                cancellationToken: cancellationToken);
-        }
-    }
-
-    private string CreateQuoteEmailBody(string personalMessage, string selectedQuote, long chatId)
-    {
-        var emailBody = $@"
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <style>
-                body {{ font-family: Arial, sans-serif; line-height: 1.6; color: #333; }}
-                .header {{ background-color: #2c5aa0; color: white; padding: 20px; text-align: center; }}
-                .content {{ padding: 20px; }}
-                .quote-details {{ background-color: #f8f9fa; padding: 15px; border-radius: 5px; margin: 15px 0; }}
-                .footer {{ background-color: #f8f9fa; padding: 15px; text-align: center; font-size: 12px; }}
-            </style>
-        </head>
-        <body>
-            <div class='header'>
-                <h1>Your Personalized Life Insurance Quote</h1>
-            </div>
-            <div class='content'>
-                {(!string.IsNullOrEmpty(personalMessage) ? $"<p>{personalMessage.Replace("\n", "<br>")}</p><hr>" : "")}
-                
-                <h2>Quote Details</h2>
-                <div class='quote-details'>
-                    <h3>Life Insurance Coverage Proposal</h3>
-                    <p><strong>Quote ID:</strong> {selectedQuote}</p>
-                    <p><strong>Generated:</strong> {DateTime.Now:MMM dd, yyyy}</p>
-                    <p><strong>Valid Until:</strong> {DateTime.Now.AddDays(30):MMM dd, yyyy}</p>
-                    
-                    <h4>Coverage Summary:</h4>
-                    <ul>
-                        <li>Product Type: Premium Term Life Insurance</li>
-                        <li>Coverage Amount: As discussed</li>
-                        <li>Premium: Competitive rates based on your profile</li>
-                        <li>Term: Flexible options available</li>
-                    </ul>
-                </div>
-                
-                <h3>Next Steps:</h3>
-                <ol>
-                    <li>Review the quote details carefully</li>
-                    <li>Contact me with any questions</li>
-                    <li>Schedule a meeting to discuss coverage options</li>
-                    <li>Complete the application when ready</li>
-                </ol>
-                
-                <p><strong>Questions?</strong> I'm here to help! Reply to this email or give me a call to discuss your coverage needs.</p>
-            </div>
-            <div class='footer'>
-                <p>This quote is provided for informational purposes and is subject to underwriting approval.</p>
-                <p>Licensed Insurance Agent - Serving your protection needs</p>
-            </div>
-        </body>
-        </html>";
-        
-        return emailBody;
     }
 }

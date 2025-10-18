@@ -44,6 +44,7 @@ IHost host = Host.CreateDefaultBuilder(args)
         services.AddSingleton<MetricsService>();
         services.AddSingleton<AdminNotificationService>();
         services.AddSingleton<BotHealthCheckService>();
+        services.AddSingleton<ActionDeduplicationService>();
         
         // 4. Add health checks
         services.AddHealthChecks()

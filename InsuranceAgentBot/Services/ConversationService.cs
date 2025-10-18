@@ -129,12 +129,11 @@ public class ConversationService
             new[]
             {
                 InlineKeyboardButton.WithCallbackData($"💰 {content.GenerateQuote}", "menu_quote"),
-                InlineKeyboardButton.WithCallbackData($"� Email Quote", "menu_email_quote")
+                InlineKeyboardButton.WithCallbackData($"📊 Quote History", "menu_quote_history")
             },
             new[]
             {
-                InlineKeyboardButton.WithCallbackData($"�📋 {content.ManagePolicies}", "menu_policies"),
-                InlineKeyboardButton.WithCallbackData($"📊 Quote History", "menu_quote_history")
+                InlineKeyboardButton.WithCallbackData($"�📋 {content.ManagePolicies}", "menu_policies")
             },
             // === CLAIMS & APPOINTMENTS ===
             new[]
@@ -158,6 +157,11 @@ public class ConversationService
             {
                 InlineKeyboardButton.WithCallbackData($"🔗 {content.CRMStatus}", "menu_crm"),
                 InlineKeyboardButton.WithCallbackData($"ℹ️ {content.HelpSupport}", "menu_help")
+            },
+            // === SETTINGS ===
+            new[]
+            {
+                InlineKeyboardButton.WithCallbackData("⚙️ Settings", "menu_settings")
             }
         });
     }
@@ -247,7 +251,6 @@ public enum ConversationType
 {
     AddLead,
     GenerateQuote,
-    EmailQuote,
     ScheduleAppointment,
     SearchClient,
     SetFollowUp,

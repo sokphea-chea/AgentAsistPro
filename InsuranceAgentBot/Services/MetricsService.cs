@@ -107,6 +107,24 @@ public class MetricsService
         }
     }
 
+    public long GetCounter(string name, Dictionary<string, string>? tags = null)
+    {
+        lock (_lock)
+        {
+            var key = BuildKey(name, tags);
+            return _counters.GetValueOrDefault(key, 0);
+        }
+    }
+
+    public double GetGauge(string name, Dictionary<string, string>? tags = null)
+    {
+        lock (_lock)
+        {
+            var key = BuildKey(name, tags);
+            return _gauges.GetValueOrDefault(key, 0.0);
+        }
+    }
+
     private static string BuildKey(string name, Dictionary<string, string>? tags)
     {
         if (tags == null || tags.Count == 0)
