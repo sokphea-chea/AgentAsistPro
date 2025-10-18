@@ -1,0 +1,2 @@
+# .NET Core App for Heroku
+web: dotnet InsuranceAgentBot.dll --urls=http://*:$PORT

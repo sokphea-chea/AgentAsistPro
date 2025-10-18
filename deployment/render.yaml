@@ -1,0 +1,16 @@
+# Render deployment configuration
+services:
+  - type: web
+    name: insurance-agent-bot
+    env: docker
+    dockerfilePath: ./deployment/Dockerfile
+    plan: free
+    buildCommand: ""
+    startCommand: ""
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: ASPNETCORE_URLS
+        value: http://*:$PORT
+    autoDeploy: true
+    branch: main

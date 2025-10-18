@@ -1,0 +1,52 @@
+# Build artifacts
+bin/
+obj/
+*.user
+*.suo
+*.cache
+*.docstates
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# IDE files
+.vscode/
+.idea/
+
+# Logs
+logs/
+*.log
+
+# Environment files
+.env
+.env.local
+.env.production
+
+# Temporary files
+tmp/
+temp/
+
+# Package files
+*.nupkg
+packages/
+
+# Docker
+.dockerignore
+
+# Git
+.git/
+.gitignore
+
+# Documentation
+README.md
+*.md
+deployment/
+
+# Configuration files that shouldn't be in container
+appsettings.Development.json
